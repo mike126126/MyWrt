@@ -203,6 +203,7 @@ export class ApiClient {
   }
 
   async checkAccess(scope: string, object: string, fn: string): Promise<boolean> {
+    if (this.suspended) return false
     const sid = this.session?.sid ?? ANONYMOUS_SID
     try {
       const res = await this.transport.call<{ access?: unknown }>(

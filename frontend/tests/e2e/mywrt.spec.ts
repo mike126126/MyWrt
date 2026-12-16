@@ -348,7 +348,9 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('text=登录路由器')
+  await expect(page.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
+  await expect(page.locator('header')).toBeVisible()
+  await expect(page.locator('.login-card')).toHaveCount(0)
   await context.setOffline(false)
 })
 
@@ -367,4 +369,64 @@ test('Root worker yields to another theme and does not intercept native navigati
   } finally {
     mywrtSelected = true
   }
+})
+
+test('Offline cold start keeps the app; reconnect requires real authentication, never a stored token', async ({ context, page }) => {
+  let loginCount = 0
+  let rpcCount = 0
+  await context.route('**/ubus', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    rpcCount++
+    const body = route.request().postDataJSON()
+    const [, object, method] = body.params
+    if (object === 'session' && method === 'login') {
+      loginCount++
+      return route.fulfill({ json: { jsonrpc: '2.0', id: body.id, result: [0, {
+        ubus_rpc_session: 'e2e-test-credential-never-persist', expires: 1800, timeout: 1800,
+        data: { username: 'root' }, acls: {},
+      }] } })
+    }
+    const payload = object === 'session' && method === 'access' ? { access: true } : {}
+    return route.fulfill({ json: { jsonrpc: '2.0', id: body.id, result: [0, payload] } })
+  })
+  await page.goto(prodUrl + '/', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await page.locator('input[name="password"]').fill('e2e-test-password')
+  await page.getByRole('button', { name: '登录路由器', exact: true }).click()
+  await expect(page.locator('header')).toBeVisible()
+  expect(loginCount).toBe(1)
+  expect(await page.evaluate(() => Object.entries(localStorage))).toEqual([['mywrt.ui.opened', '1']])
+
+  // Simulate closing and reopening the standalone app while disconnected.
+  await context.setOffline(true)
+  await expect(page.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
+  await page.close()
+  const cold = await context.newPage()
+  const before = rpcCount
+  await cold.goto(prodUrl + '/#/devices', { waitUntil: 'domcontentloaded' })
+  await expect(cold.getByRole('heading', { name: '设备管理', exact: true })).toBeVisible()
+  await expect(cold.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
+  await expect(cold.locator('.login-card')).toHaveCount(0)
+  await expect(cold.getByText('设备数据尚不可用', { exact: true })).toBeVisible()
+  await cold.locator('nav[aria-label="主导航"]').getByRole('button', { name: '系统' }).click()
+  await expect(cold.getByRole('heading', { name: '系统管理', exact: true })).toBeVisible()
+  await cold.getByRole('button', { name: /MyWrt 在线升级/ }).click()
+  await expect(cold.getByText('离线 · 连接路由器后可使用此功能', { exact: true })).toBeVisible()
+  expect(rpcCount).toBe(before)
+  await cold.getByRole('button', { name: '关闭', exact: true }).click()
+
+  await context.setOffline(false)
+  await expect(cold.getByText('需要重新验证身份才能读取实时数据或管理路由器。')).toBeVisible()
+  await expect(cold.locator('header')).toBeVisible()
+  expect(loginCount).toBe(1)
+  await cold.getByRole('button', { name: '重新登录', exact: true }).click()
+  await cold.locator('input[name="password"]').fill('e2e-test-password')
+  await cold.getByRole('button', { name: '登录路由器', exact: true }).click()
+  await expect(cold.locator('.login-card')).toHaveCount(0)
+  expect(loginCount).toBe(2)
+  await cold.getByRole('button', { name: '账号与退出' }).click()
+  await cold.getByRole('button', { name: '退出登录', exact: true }).click()
+  await expect(cold.locator('.login-card')).toBeVisible()
+  expect(await cold.evaluate(() => Object.entries(localStorage))).toEqual([])
+  await cold.close()
 })

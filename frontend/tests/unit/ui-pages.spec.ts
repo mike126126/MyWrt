@@ -1,13 +1,16 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '@/App.vue'
 import { routes } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
+
 describe('UI pages, navigation, login gate, and honest feature states', () => {
   it('shows LoginView when unauthenticated and navigates all 5 pages once authenticated', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { headers: { 'X-MyWrt-Shell': '1' } })))
     const pinia = createPinia()
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push('/overview')
@@ -41,16 +44,22 @@ describe('UI pages, navigation, login gate, and honest feature states', () => {
       expect(wrapper.find('h1').text()).toBe(heading)
     }
 
-    // Verify unimplemented feature shows honest "暂未接入" state rather than fake success
+    // Native compatibility is not presented as a completed MyWrt-specific feature.
     await router.push('/network')
     await flushPromises()
     const portsBtn = wrapper.findAll('button').find((b) => b.text().includes('端口转发'))
     expect(portsBtn).toBeTruthy()
     await portsBtn!.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('暂未接入')
+    expect(wrapper.text()).toContain('MyWrt 专用页面尚在开发')
+    expect(wrapper.find('a[href="/cgi-bin/luci/admin/network/firewall/forwards"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('已应用')
 
+    auth.markOffline()
+    await flushPromises()
+    expect(wrapper.find('header').exists()).toBe(true)
+    expect(wrapper.text()).toContain('离线 · 无法连接路由器')
+    expect(wrapper.find('a[href="/cgi-bin/luci/admin/network/firewall/forwards"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

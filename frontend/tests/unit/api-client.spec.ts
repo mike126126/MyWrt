@@ -111,6 +111,22 @@ describe('ApiClient authentication, session verification, retry, and error handl
     expect(client.isAuthenticated).toBe(false)
   })
 
+  it('suspends RPC reads and writes until a live session is revalidated', async () => {
+    const call = vi.fn().mockResolvedValueOnce({ ubus_rpc_session: 'sid-live', expires: 1800 })
+      .mockResolvedValueOnce({ access: true })
+      .mockResolvedValueOnce({ ok: true })
+    const client = new ApiClient({ kind: 'router', call })
+    await client.login('root', 'secret')
+    client.setSuspended(true)
+    await expect(client.callRead('system', 'info')).rejects.toMatchObject({ kind: 'network' })
+    await expect(client.callWrite('uci', 'set', {})).rejects.toMatchObject({ kind: 'network' })
+    expect(call).toHaveBeenCalledTimes(1)
+    expect((await client.verifySession()).status).toBe('valid')
+    client.setSuspended(false)
+    expect(await client.callRead('system', 'info')).toEqual({ ok: true })
+    expect(call).toHaveBeenCalledTimes(3)
+  })
+
   it('parses JSON-RPC envelopes and ubus status codes accurately', () => {
     expect(parseReply({ result: [0, { a: 1 }] }, 't.m')).toEqual({ a: 1 })
     expect(parseReply({ result: [0] }, 't.m')).toEqual({})

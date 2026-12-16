@@ -6,7 +6,10 @@ import PageHeader from '@/components/PageHeader.vue'
 import { useRouterDataStore } from '@/stores/routerData'
 import { useUiStore } from '@/stores/ui'
 import { statusLabel } from '@/utils/format'
+import { useAuthStore } from '@/stores/auth'
+import { safeNativePluginPath } from '@/features/native-compat'
 
+const auth = useAuthStore()
 const data = useRouterDataStore()
 const ui = useUiStore()
 
@@ -36,9 +39,12 @@ const discoveredMissing = computed(() =>
             <small>{{ app.packageName }} {{ app.version ?? '' }} · {{ app.adapterMode }}</small>
           </div>
         </div>
-        <span :class="['badge', app.running === false ? 'warn' : 'ok']">
-          {{ app.running === true ? '运行中' : app.running === false ? '未启动' : '已安装' }}
-        </span>
+        <div class="row">
+          <span :class="['badge', app.running === false ? 'warn' : 'ok']">
+            {{ app.running === true ? '运行中' : app.running === false ? '未启动' : '已安装' }}
+          </span>
+          <a v-if="auth.canManage && !auth.isMockMode && safeNativePluginPath(app.luciPath)" :href="safeNativePluginPath(app.luciPath)" class="link">管理</a>
+        </div>
       </div>
     </div>
     <p v-else class="sub" style="margin-top: 12px">

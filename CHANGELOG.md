@@ -6,6 +6,7 @@ All notable changes to MyWrt are documented in this file.
 
 - Separate local App Shell access from live router authentication; keep the full responsive UI on offline cold starts, verify reachability and any surviving session on reconnection, and request reauthentication within the app without persisting credentials or router data.
 - Pause RPC operations when disconnected and invalidate stale telemetry results; represent missing device and application data explicitly.
+- Provide candidate native LuCI compatibility links for existing network, firewall, diagnostic, package and system features, and for discovered plugins with safe internal paths; keep firmware/ACL and real MyWrt implementation status explicit.
 
 ## [0.1.0-alpha.1-test.6] - 2026-12-16 (released pre-release; core hardware acceptance reported)
 

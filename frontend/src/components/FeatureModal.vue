@@ -4,6 +4,7 @@ import AppIcon from './AppIcon.vue'
 import OnlineUpgradeView from './OnlineUpgradeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
+import { nativeFeaturePath } from '@/features/native-compat'
 import { pwaState, applyPwaUpdate, promptPwaInstall } from '@/pwa/register'
 import { useAuthStore } from '@/stores/auth'
 import { useRouterDataStore } from '@/stores/routerData'
@@ -22,6 +23,8 @@ const gitRevision = __GIT_REVISION__
 const activeFeature = computed(() =>
   ui.modal.kind === 'feature' ? FEATURE_BY_ID[ui.modal.featureId] ?? null : null,
 )
+
+const nativePath = computed(() => activeFeature.value ? nativeFeaturePath(activeFeature.value.id) : undefined)
 
 const modalTitle = computed(() => {
   if (ui.modal.kind === 'feature') return activeFeature.value?.name ?? '功能详情'
@@ -336,11 +339,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <OnlineUpgradeView />
         </template>
 
+        <!-- Native LuCI compatibility: original functionality, MyWrt theme. -->
+        <template v-else-if="nativePath">
+          <div class="banner">
+            <span>此功能可通过 OpenWrt 原生兼容页面使用，MyWrt 专用页面尚在开发。具体支持范围取决于固件、插件和账号权限。</span>
+          </div>
+        </template>
+
         <!-- Honest not-implemented state -->
         <template v-else>
           <div class="banner">
             <span>
-              <strong>{{ statusLabel(activeFeature.defaultStatus) }}</strong>：此功能入口已保留自 MyWrt v0.1 设计基线，当前版本（v0.1.0-alpha.1）不执行未验证的配置修改或模拟成功操作。
+              <strong>{{ statusLabel(activeFeature.defaultStatus) }}</strong>：此功能仍需开发，当前没有可确认的原生兼容入口。
             </span>
           </div>
           <div class="row between line">
@@ -352,6 +362,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
             <span>{{ activeFeature.mode === 'planned-write' ? '涉及路由器配置写入（需安全回滚机制）' : '只读数据或诊断工具' }}</span>
           </div>
         </template>
+        <div v-if="auth.canManage && !auth.isMockMode && nativePath" class="banner info" style="margin-top: 12px">
+          <span>原生功能入口（可能需要重新验证 LuCI 会话）</span>
+          <a :href="nativePath" class="link">打开兼容管理页面</a>
+        </div>
       </template>
     </div>
   </div>
