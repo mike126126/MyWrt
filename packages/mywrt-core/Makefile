@@ -20,8 +20,7 @@ endef
 define Package/mywrt-core/description
   Provides the MyWrt ubus/rpcd ucode extension (/usr/share/rpcd/ucode/mywrt),
   least-privilege ACL, transactional online update/rollback engine
-  (/usr/libexec/mywrt/mywrt-updater), unified CLI (/usr/bin/mywrt), and trusted
-  public signing keys.
+  (/usr/libexec/mywrt/mywrt-updater) and unified CLI (/usr/bin/mywrt).
 endef
 
 define Build/Prepare
@@ -43,9 +42,6 @@ define Package/mywrt-core/install
 	$(INSTALL_BIN) $(CURDIR)/files/usr/libexec/mywrt/mywrt-updater $(1)/usr/libexec/mywrt/mywrt-updater
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(CURDIR)/files/usr/bin/mywrt $(1)/usr/bin/mywrt
-	$(INSTALL_DIR) $(1)/etc/mywrt/keys
-	$(INSTALL_DATA) $(CURDIR)/files/etc/mywrt/keys/mywrt-dev-v1.apk.pub.pem $(1)/etc/mywrt/keys/mywrt-dev-v1.apk.pub.pem
-	$(INSTALL_DATA) $(CURDIR)/files/etc/mywrt/keys/mywrt-dev-v1.usign.pub $(1)/etc/mywrt/keys/mywrt-dev-v1.usign.pub
 endef
 
 define Package/mywrt-core/postinst

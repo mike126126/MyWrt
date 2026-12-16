@@ -19,6 +19,7 @@ function gitRevision(): string {
 
 // Router deployment path. uHTTPd serves /www, the package installs into /www/mywrt.
 const BASE = '/mywrt/'
+const buildVersion = process.env.MYWRT_SEMVER || pkg.version
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'MYWRT_')
@@ -26,7 +27,7 @@ export default defineConfig(({ mode }) => {
   const isMock = mode === 'mock'
   return {
     base: BASE,
-    plugins: [vue(), mywrtPwa({ base: BASE, version: pkg.version, enabled: !isMock })],
+    plugins: [vue(), mywrtPwa({ base: BASE, version: buildVersion, enabled: !isMock })],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -34,7 +35,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     define: {
-      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_VERSION__: JSON.stringify(buildVersion),
       __GIT_REVISION__: JSON.stringify(gitRevision()),
       __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     },

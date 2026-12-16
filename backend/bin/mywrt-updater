@@ -10,9 +10,8 @@
 # - Zero extra daemon processes; runs detached from rpcd via a copied temp runner.
 # - Atomic mkdir lock prevents concurrent browser/SSH/CLI package operations.
 # - Strict TLS verification (never disables cert checks); bounded timeouts & retries.
-# - Verifies `usign` signatures on channel index & release manifest (never trusts unsigned URLs).
-# - Verifies manifest expiry, channel match, key revocation, and anti-downgrade policy.
-# - Verifies SHA256 + `apk verify --keys-dir` (never `--allow-untrusted`, never mutates `/etc/apk/keys`).
+# - Official GitHub HTTPS release metadata and mandatory SHA256/size checks.
+# - Transaction-local APK allow-untrusted; never change global trust.
 # - Audits `apk adbdump` strict path whitelist, triggers, scripts, and `--simulate --no-network`.
 # - Saves current verified packages before upgrade and restores them on failure (never just `apk del`).
 # - Reports `rolled-back` ONLY after verifying restored packages, files, and RPC; otherwise `recovery-required`.
@@ -25,16 +24,13 @@ MYWRT_WWW="${MYWRT_WWW:-/www/mywrt}"
 MYWRT_RPCD_UCODE="${MYWRT_RPCD_UCODE:-/usr/share/rpcd/ucode/mywrt}"
 MYWRT_RPCD_ACL="${MYWRT_RPCD_ACL:-/usr/share/rpcd/acl.d/mywrt-core.json}"
 MYWRT_APK_BIN="${MYWRT_APK_BIN:-apk}"
-MYWRT_USIGN_BIN="${MYWRT_USIGN_BIN:-usign}"
 MYWRT_UBUS_BIN="${MYWRT_UBUS_BIN:-ubus}"
 MYWRT_APK_ROOT="${MYWRT_APK_ROOT:-}"
 MYWRT_SKIP_RPC_CHECK="${MYWRT_SKIP_RPC_CHECK:-0}"
 MYWRT_MIN_FREE_KB="${MYWRT_MIN_FREE_KB:-5120}"
 MYWRT_MAX_PKG_BYTES="${MYWRT_MAX_PKG_BYTES:-10485760}"
-MYWRT_PROTOCOL_VERSION="1"
+MYWRT_PROTOCOL_VERSION="2"
 
-KEYS_DIR="${MYWRT_ETC}/keys"
-REVOKED_FILE="${MYWRT_ETC}/revoked-keys.list"
 CONF_FILE="${MYWRT_ETC}/updater.conf"
 STATE_DIR="${MYWRT_ETC}/state"
 CURRENT_JSON="${STATE_DIR}/current.json"
@@ -43,9 +39,11 @@ BACKUP_DIR="${MYWRT_ETC}/backup/previous"
 LOCK_DIR="${MYWRT_RUN}/lock"
 TASKS_DIR="${MYWRT_RUN}/tasks"
 
-DEFAULT_INDEX_BASE="https://raw.githubusercontent.com/mike126126/MyWrt/develop/channels"
+RELEASE_API="https://api.github.com/repos/mike126126/MyWrt/releases"
+RELEASE_DOWNLOAD="https://github.com/mike126126/MyWrt/releases/download"
 
-mkdir -p "${KEYS_DIR}" "${STATE_DIR}" "${BACKUP_DIR}" "${TASKS_DIR}" 2>/dev/null || true
+umask 077
+mkdir -p "${STATE_DIR}" "${BACKUP_DIR}" "${TASKS_DIR}"
 
 apk_cmd() {
 	if [ -n "${MYWRT_APK_ROOT}" ]; then
@@ -82,19 +80,15 @@ json_escape() {
 load_conf() {
 	CONF_CHANNEL="development"
 	CONF_SOURCE="auto"
-	CONF_MIRROR_BASE=""
 	CONF_AUTO_CHECK="1"
 	CONF_CHECK_INTERVAL="21600"
-	CONF_INDEX_BASE="${DEFAULT_INDEX_BASE}"
 	if [ -f "${CONF_FILE}" ]; then
 		while IFS='=' read -r k v; do
 			case "${k}" in
 				channel) [ -n "${v}" ] && CONF_CHANNEL="${v}" ;;
 				source) [ -n "${v}" ] && CONF_SOURCE="${v}" ;;
-				mirror_base) CONF_MIRROR_BASE="${v}" ;;
 				auto_check) [ -n "${v}" ] && CONF_AUTO_CHECK="${v}" ;;
 				check_interval_sec) [ -n "${v}" ] && CONF_CHECK_INTERVAL="${v}" ;;
-				channel_index_base) [ -n "${v}" ] && CONF_INDEX_BASE="${v}" ;;
 			esac
 		done < "${CONF_FILE}"
 	fi
@@ -105,41 +99,19 @@ save_conf() {
 	cat > "${CONF_FILE}.tmp" <<EOF
 channel=${CONF_CHANNEL}
 source=${CONF_SOURCE}
-mirror_base=${CONF_MIRROR_BASE}
 auto_check=${CONF_AUTO_CHECK}
 check_interval_sec=${CONF_CHECK_INTERVAL}
-channel_index_base=${CONF_INDEX_BASE}
 EOF
 	mv -f "${CONF_FILE}.tmp" "${CONF_FILE}"
 }
 
-# Lightweight JSON field extractor for flat/known keys (BusyBox awk compatible, no jq required)
+# OpenWrt jsonfilter parses structured JSON rather than relying on line format.
 json_get_str() {
-	file="$1"
-	key="$2"
-	awk -v k="\"${key}\"" '
-		index($0, k) {
-			s = $0
-			sub("^.*" k "[[:space:]]*:[[:space:]]*\"", "", s)
-			sub("\".*$", "", s)
-			print s
-			exit
-		}
-	' "${file}" 2>/dev/null || true
+	[ -f "$1" ] || return 0
+	jsonfilter -i "$1" -e "@.$2" 2>/dev/null || true
 }
-
 json_get_num() {
-	file="$1"
-	key="$2"
-	awk -v k="\"${key}\"" '
-		index($0, k) {
-			s = $0
-			sub("^.*" k "[[:space:]]*:[[:space:]]*", "", s)
-			sub("[^0-9].*$", "", s)
-			print s
-			exit
-		}
-	' "${file}" 2>/dev/null || true
+	json_get_str "$1" "$2"
 }
 
 # Numeric SemVer comparator returning: -1 (a<b), 0 (a==b), 1 (a>b)
@@ -263,6 +235,7 @@ fetch_url() {
 	dest="$2"
 	case "${url}" in
 		file://*)
+			[ -n "${MYWRT_APK_ROOT}" ] || return 1
 			src_path="${url#file://}"
 			[ -f "${src_path}" ] || return 1
 			cp "${src_path}" "${dest}"
@@ -275,7 +248,7 @@ fetch_url() {
 	esac
 
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 -C - -o "${dest}" "${url}"
+		curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 -o "${dest}" "${url}"
 		return $?
 	elif command -v uclient-fetch >/dev/null 2>&1; then
 		uclient-fetch -q -T 30 -O "${dest}" "${url}"
@@ -288,90 +261,127 @@ fetch_url() {
 	fi
 }
 
-fetch_with_fallback() {
-	official_url="$1"
-	mirror_url="$2"
-	dest="$3"
-	source_pref="$4"
-	tdir="$5"
-
-	rm -f "${dest}"
-	if [ "${source_pref}" = "mirror" ] && [ -n "${mirror_url}" ]; then
-		task_log "${tdir}" "Downloading from mirror: ${mirror_url}"
-		if fetch_url "${mirror_url}" "${dest}"; then
-			return 0
-		fi
-		task_log "${tdir}" "Mirror failed; falling back to official URL: ${official_url}"
-		rm -f "${dest}"
-		fetch_url "${official_url}" "${dest}"
-		return $?
-	elif [ "${source_pref}" = "auto" ] && [ -n "${mirror_url}" ]; then
-		task_log "${tdir}" "Downloading (auto): trying mirror then official"
-		if fetch_url "${mirror_url}" "${dest}"; then
-			return 0
-		fi
-		rm -f "${dest}"
-		fetch_url "${official_url}" "${dest}"
-		return $?
-	else
-		task_log "${tdir}" "Downloading from official URL: ${official_url}"
-		fetch_url "${official_url}" "${dest}"
-		return $?
-	fi
+# Release metadata is always from the official API. Mirrors only supply bytes.
+valid_version() {
+	printf '%s\n' "$1" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+(-test\.[0-9]+)?)?$'
 }
-
-verify_usign_file() {
-	data_file="$1"
-	sig_file="$2"
-	key_id="$3"
-
-	if [ -f "${REVOKED_FILE}" ] && grep -qx "${key_id}" "${REVOKED_FILE}" 2>/dev/null; then
-		return 1
-	fi
-	pub="${KEYS_DIR}/${key_id}.usign.pub"
-	[ -f "${pub}" ] || return 1
-	"${MYWRT_USIGN_BIN}" -V -q -p "${pub}" -m "${data_file}" -x "${sig_file}"
+channel_matches() {
+	case "$1:$2:$3" in
+		stable:false:*) printf '%s\n' "$3" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+		beta:true:*-beta.*) return 0 ;;
+		development:true:*-alpha.*-test.*) return 0 ;;
+		*) return 1 ;;
+	esac
 }
-
-verify_manifest_expiry() {
-	mfile="$1"
-	exp_epoch="$(json_get_num "${mfile}" "expires_epoch")"
-	if [ -z "${exp_epoch}" ]; then
-		return 1
-	fi
-	cur_epoch="$(now_epoch)"
-	[ "${cur_epoch}" -le "${exp_epoch}" ]
-}
-
-prepare_apk_keys_dir() {
-	out_dir="$1"
-	mkdir -p "${out_dir}"
-	if [ -d /etc/apk/keys ] && [ -z "${MYWRT_APK_ROOT}" ]; then
-		for k in /etc/apk/keys/*; do
-			[ -f "${k}" ] && cp "${k}" "${out_dir}/"
-		done
-	fi
-	found=0
-	for k in "${KEYS_DIR}"/*.apk.pub.pem; do
-		[ -f "${k}" ] || continue
-		kid="$(basename "${k}" .apk.pub.pem)"
-		if [ -f "${REVOKED_FILE}" ] && grep -qx "${kid}" "${REVOKED_FILE}" 2>/dev/null; then
-			continue
+asset_fields() {
+	af_json="$1"; af_name="$2"; af_index=0; af_count=0
+	af_digest=""; af_size=""; af_url=""
+	for af_item in $(jsonfilter -i "${af_json}" -e '@.assets[*].name'); do
+		if [ "${af_item}" = "${af_name}" ]; then
+			af_count=$((af_count + 1))
+			af_digest="$(jsonfilter -i "${af_json}" -e "@.assets[${af_index}].digest")"
+			af_size="$(jsonfilter -i "${af_json}" -e "@.assets[${af_index}].size")"
+			af_url="$(jsonfilter -i "${af_json}" -e "@.assets[${af_index}].browser_download_url")"
+			[ "$(jsonfilter -i "${af_json}" -e "@.assets[${af_index}].state")" = uploaded ] || return 1
 		fi
-		cp "${k}" "${out_dir}/"
-		if [ -n "${MYWRT_APK_ROOT}" ]; then
-			mkdir -p "${MYWRT_APK_ROOT}/etc/apk/keys"
-			cp "${k}" "${MYWRT_APK_ROOT}/etc/apk/keys/"
-		fi
-		found=1
+		af_index=$((af_index + 1))
 	done
-	[ "${found}" = "1" ]
+	[ "${af_count}" = 1 ] || return 1
+	printf '%s\n' "${af_digest}" | grep -Eq '^sha256:[0-9a-f]{64}$' || return 1
+	printf '%s\n' "${af_size}" | grep -Eq '^[1-9][0-9]{0,8}$' || return 1
+	[ "${af_size}" -le "${MYWRT_MAX_PKG_BYTES}" ] || return 1
+	[ "${af_url}" = "${RELEASE_DOWNLOAD}/${tag}/${af_name}" ] || return 1
+	af_digest="${af_digest#sha256:}"
 }
-
-apk_verify_pkg() {
-	keys_dir="$1"
-	pkg_path="$2"
-	"${MYWRT_APK_BIN}" verify --keys-dir "${keys_dir}" "${pkg_path}"
+normalize_release() {
+	nr_file="$1"; nr_channel="$2"; nr_out="$3"
+	tag="$(json_get_str "${nr_file}" tag_name)"
+	valid_version "${tag}" || return 1
+	[ "$(json_get_str "${nr_file}" draft)" = false ] || return 1
+	channel_matches "${nr_channel}" "$(json_get_str "${nr_file}" prerelease)" "${tag}" || return 1
+	nr_ver="${tag#v}"; nr_base="${nr_ver%%-*}"; nr_rel=1
+	case "${nr_ver}" in
+		*-alpha.*-test.*) nr_pre="${nr_ver#*-alpha.}"; nr_base="${nr_base}_alpha${nr_pre%%-*}"; nr_rel="${nr_ver##*-test.}" ;;
+		*-beta.*) nr_base="${nr_base}_beta${nr_ver##*-beta.}" ;;
+	esac
+	nr_apk="${nr_base}-r${nr_rel}"
+	nr_core="mywrt-core-${nr_apk}.apk"; nr_ui="luci-theme-mywrt-${nr_apk}.apk"
+	# Older signed test releases do not contain the new self-contained installer.
+	asset_fields "${nr_file}" install.sh || return 1
+	asset_fields "${nr_file}" "${nr_core}" || return 1
+	nr_core_sha="${af_digest}"; nr_core_size="${af_size}"; nr_core_url="${af_url}"
+	asset_fields "${nr_file}" "${nr_ui}" || return 1
+	nr_ui_sha="${af_digest}"; nr_ui_size="${af_size}"; nr_ui_url="${af_url}"
+	nr_notes="$(json_get_str "${nr_file}" body | head -c 8192 | tr -d '\000-\010\013-\037')"
+	nr_commit="$(json_get_str "${nr_file}" target_commitish)"
+	printf '%s\n' "${nr_commit}" | grep -Eq '^[0-9a-f]{40}$' || nr_commit=unknown
+	cat > "${nr_out}" <<EOF
+{
+  "version": "${nr_ver}",
+  "apk_version": "${nr_apk}",
+  "channel": "${nr_channel}",
+  "git_commit": "${nr_commit}",
+  "pwa_version": "${nr_ver}",
+  "core_filename": "${nr_core}",
+  "core_sha256": "${nr_core_sha}",
+  "core_size_bytes": ${nr_core_size},
+  "core_url": "${nr_core_url}",
+  "ui_filename": "${nr_ui}",
+  "ui_sha256": "${nr_ui_sha}",
+  "ui_size_bytes": ${nr_ui_size},
+  "ui_url": "${nr_ui_url}",
+  "total_size_bytes": $((nr_core_size + nr_ui_size)),
+  "release_notes": "$(json_escape "${nr_notes}")",
+  "requires_reboot": false
+}
+EOF
+}
+resolve_release() {
+	rr_channel="$1"; rr_version="$2"; rr_dir="$3"
+	case "${rr_channel}" in stable|beta|development) ;; *) return 1 ;; esac
+	if [ -n "${rr_version}" ]; then
+		valid_version "${rr_version}" || return 1
+		rr_tag="v${rr_version#v}"
+		fetch_url "${RELEASE_API}/tags/${rr_tag}" "${rr_dir}/release.json" || return 1
+		[ "$(json_get_str "${rr_dir}/release.json" tag_name)" = "${rr_tag}" ] || return 1
+		normalize_release "${rr_dir}/release.json" "${rr_channel}" "${rr_dir}/manifest.json"
+		return $?
+	fi
+	fetch_url "${RELEASE_API}?per_page=100" "${rr_dir}/releases.json" || return 1
+	rr_best=""; rr_i=0
+	for rr_tag in $(jsonfilter -i "${rr_dir}/releases.json" -e '@[*].tag_name'); do
+		jsonfilter -i "${rr_dir}/releases.json" -e "@[${rr_i}]" > "${rr_dir}/candidate.json" || return 1
+		rr_i=$((rr_i + 1))
+		[ "$(json_get_str "${rr_dir}/candidate.json" tag_name)" = "${rr_tag}" ] || return 1
+		if normalize_release "${rr_dir}/candidate.json" "${rr_channel}" "${rr_dir}/candidate-normalized.json"; then
+			if [ -z "${rr_best}" ] || [ "$(semver_cmp "${rr_tag}" "${rr_best}")" = 1 ]; then
+				rr_best="${rr_tag}"
+				mv "${rr_dir}/candidate-normalized.json" "${rr_dir}/manifest.json"
+			fi
+		fi
+	done
+	[ -n "${rr_best}" ]
+}
+check_asset() {
+	[ -f "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" = "$3" ] &&
+		[ "$(sha256sum "$1" | awk '{print $1}')" = "$2" ]
+}
+fetch_with_fallback() {
+	official_url="$1"; dest="$2"; source_pref="$3"; tdir="$4"; expected_sha="$5"; expected_size="$6"
+	case "${source_pref}" in
+		auto|mirror) sources="https://ghfast.top/ https://gh-proxy.com/ direct" ;;
+		official) sources="direct" ;;
+		*) return 1 ;;
+	esac
+	for source_prefix in ${sources}; do
+		rm -f "${dest}"
+		if [ "${source_prefix}" = direct ]; then try_url="${official_url}"; else try_url="${source_prefix}${official_url}"; fi
+		task_log "${tdir}" "Downloading: ${try_url}"
+		if fetch_url "${try_url}" "${dest}" && check_asset "${dest}" "${expected_sha}" "${expected_size}"; then return 0; fi
+		task_log "${tdir}" "Download or digest verification failed; trying next source"
+	done
+	rm -f "${dest}"
+	return 1
 }
 
 audit_apk_strict() {
@@ -405,7 +415,7 @@ audit_apk_strict() {
 		esac
 		if [ "${pkg_role}" = "core" ]; then
 			case "${relpath}" in
-				lib/apk/packages/mywrt-core.list|usr/share/rpcd/acl.d/mywrt-core.json|usr/share/rpcd/ucode/mywrt|usr/libexec/mywrt/mywrt-updater|usr/bin/mywrt|etc/mywrt/keys/*) ;;
+				lib/apk/packages/mywrt-core.list|usr/share/rpcd/acl.d/mywrt-core.json|usr/share/rpcd/ucode/mywrt|usr/libexec/mywrt/mywrt-updater|usr/bin/mywrt) ;;
 				*) return 1 ;;
 			esac
 		else
@@ -497,7 +507,7 @@ cmd_status() {
 	cur_pwa="$(json_get_str "${CURRENT_JSON}" "pwa_version")"
 	prev_ver="$(json_get_str "${BACKUP_DIR}/current.json" "version")"
 	has_rollback="false"
-	if [ -n "${prev_ver}" ] && ls "${BACKUP_DIR}"/mywrt-core-*.apk >/dev/null 2>&1 && ls "${BACKUP_DIR}"/luci-theme-mywrt-*.apk >/dev/null 2>&1; then
+	if [ -n "${prev_ver}" ] && [ -f "${BACKUP_DIR}/SHA256SUMS" ] && ls "${BACKUP_DIR}"/mywrt-core-*.apk >/dev/null 2>&1 && ls "${BACKUP_DIR}"/luci-theme-mywrt-*.apk >/dev/null 2>&1; then
 		has_rollback="true"
 	fi
 
@@ -538,7 +548,6 @@ cmd_status() {
   "protocol_version": "${MYWRT_PROTOCOL_VERSION}",
   "channel": "$(json_escape "${CONF_CHANNEL}")",
   "source": "$(json_escape "${CONF_SOURCE}")",
-  "mirror_base": "$(json_escape "${CONF_MIRROR_BASE}")",
   "auto_check": ${CONF_AUTO_CHECK},
   "check_interval_sec": ${CONF_CHECK_INTERVAL},
   "previous_version": "$(json_escape "${prev_ver}")",
@@ -559,55 +568,8 @@ cmd_check() {
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp}"' EXIT
 
-	idx_url="${CONF_INDEX_BASE}/${req_channel}.json"
-	idx_sig_url="${CONF_INDEX_BASE}/${req_channel}.json.sig"
-	if ! fetch_url "${idx_url}" "${tmp}/channel.json" || ! fetch_url "${idx_sig_url}" "${tmp}/channel.json.sig"; then
-		printf '{"ok":false,"error":"无法获取 %s 渠道签名索引 (%s)"}\n' "${req_channel}" "${idx_url}"
-		return 1
-	fi
-
-	key_id="$(json_get_str "${tmp}/channel.json" "signing_key_id")"
-	if [ -z "${key_id}" ] || ! verify_usign_file "${tmp}/channel.json" "${tmp}/channel.json.sig" "${key_id}"; then
-		printf '{"ok":false,"error":"渠道索引数字签名验证失败 (key_id=%s)"}\n' "$(json_escape "${key_id}")"
-		return 1
-	fi
-	if ! verify_manifest_expiry "${tmp}/channel.json"; then
-		printf '{"ok":false,"error":"渠道索引已过期，拒绝重放"}\n'
-		return 1
-	fi
-
-	idx_channel="$(json_get_str "${tmp}/channel.json" "channel")"
-	if [ "${idx_channel}" != "${req_channel}" ]; then
-		printf '{"ok":false,"error":"渠道索引声明的渠道 (%s) 与请求 (%s) 不一致"}\n' "$(json_escape "${idx_channel}")" "$(json_escape "${req_channel}")"
-		return 1
-	fi
-
-	manifest_url="$(json_get_str "${tmp}/channel.json" "latest_manifest_url")"
-	manifest_sig_url="$(json_get_str "${tmp}/channel.json" "latest_manifest_sig_url")"
-	latest_ver="$(json_get_str "${tmp}/channel.json" "latest_version")"
-	if [ -n "${req_version}" ] && [ "${req_version}" != "${latest_ver}" ]; then
-		# Look up pinned version manifest URL if requested (same base pattern)
-		manifest_url="$(printf '%s' "${manifest_url}" | sed "s/${latest_ver}/${req_version}/g")"
-		manifest_sig_url="${manifest_url}.sig"
-	fi
-
-	if [ -z "${manifest_url}" ]; then
-		printf '{"ok":true,"channel":"%s","update_available":false,"latest_version":"","message":"该渠道暂无已发布版本"}\n' "${req_channel}"
-		return 0
-	fi
-
-	if ! fetch_url "${manifest_url}" "${tmp}/manifest.json" || ! fetch_url "${manifest_sig_url}" "${tmp}/manifest.json.sig"; then
-		printf '{"ok":false,"error":"无法获取版本签名清单 (%s)"}\n' "$(json_escape "${manifest_url}")"
-		return 1
-	fi
-
-	m_key="$(json_get_str "${tmp}/manifest.json" "signing_key_id")"
-	if [ -z "${m_key}" ] || ! verify_usign_file "${tmp}/manifest.json" "${tmp}/manifest.json.sig" "${m_key}"; then
-		printf '{"ok":false,"error":"版本更新清单数字签名验证失败 (key_id=%s)"}\n' "$(json_escape "${m_key}")"
-		return 1
-	fi
-	if ! verify_manifest_expiry "${tmp}/manifest.json"; then
-		printf '{"ok":false,"error":"版本更新清单已过期"}\n'
+	if ! resolve_release "${req_channel}" "${req_version}" "${tmp}"; then
+		printf '{"ok":false,"error":"无法从 GitHub 获取完整兼容发行版，请检查网络或发布状态"}\n'
 		return 1
 	fi
 
@@ -642,9 +604,8 @@ cmd_check() {
   "comparison": ${cmp},
   "total_size_bytes": ${m_size},
   "requires_reboot": $([ "${m_reboot}" = "true" ] && echo true || echo false),
-  "signing_key_id": "$(json_escape "${m_key}")",
   "release_notes": "$(json_escape "${m_notes}")",
-  "manifest_url": "$(json_escape "${manifest_url}")"
+  "manifest_url": ""
 }
 EOF
 }
@@ -652,7 +613,6 @@ EOF
 perform_rollback() {
 	tdir="$1"
 	from_ver="$2"
-	tmp_keys="$3"
 
 	write_task_state "${tdir}" "rolling-back" 90 "正在回退到上一个已验证版本" "" ""
 	task_log "${tdir}" "Starting rollback..."
@@ -666,17 +626,18 @@ perform_rollback() {
 	if [ -n "${prev_core}" ] && [ -n "${prev_ui}" ]; then
 		task_log "${tdir}" "Restoring previous verified packages (${prev_ver:-unknown})..."
 		add_ok=0
-		if apk_verify_pkg "${tmp_keys}" "${prev_core}" >/dev/null 2>&1 \
-			&& apk_verify_pkg "${tmp_keys}" "${prev_ui}" >/dev/null 2>&1; then
-			if [ -n "${MYWRT_APK_ROOT}" ]; then
-				apk_cmd add --no-network "${prev_core}" "${prev_ui}" >> "${tdir}/log.txt" 2>&1 && add_ok=1
-			else
-				apk_cmd add --no-network --keys-dir "${tmp_keys}" "${prev_core}" "${prev_ui}" >> "${tdir}/log.txt" 2>&1 && add_ok=1
-			fi
+		if [ -f "${BACKUP_DIR}/SHA256SUMS" ] &&
+		   (cd "${BACKUP_DIR}" && sha256sum -c SHA256SUMS) >> "${tdir}/log.txt" 2>&1 &&
+		   audit_apk_strict "${prev_core}" core "${BACKUP_DIR}" &&
+		   audit_apk_strict "${prev_ui}" ui "${BACKUP_DIR}"; then
+			apk_cmd add --no-network --allow-untrusted "${prev_core}" "${prev_ui}" >> "${tdir}/log.txt" 2>&1 && add_ok=1
 		fi
 		if [ "${add_ok}" = "1" ]; then
 			if verify_installed_runtime "${tdir}"; then
-				[ -f "${BACKUP_DIR}/current.json" ] && cp -f "${BACKUP_DIR}/current.json" "${CURRENT_JSON}"
+				cp -f "${BACKUP_DIR}/current.json" "${CURRENT_JSON}"
+				mkdir -p "${MYWRT_ETC}/backup/current"
+				rm -f "${MYWRT_ETC}/backup/current/"*.apk
+				cp "${prev_core}" "${prev_ui}" "${BACKUP_DIR}/SHA256SUMS" "${MYWRT_ETC}/backup/current/"
 				append_history "rollback" "${from_ver}" "${prev_ver:-previous}" "rolled-back"
 				task_log "${tdir}" "Rollback verified OK -> restored ${prev_ver:-previous}."
 				write_task_state "${tdir}" "rolled-back" 100 "已自动回退并验证上一个版本 (${prev_ver:-previous})" "" "${prev_ver}"
@@ -684,14 +645,16 @@ perform_rollback() {
 			fi
 		fi
 		append_history "rollback" "${from_ver}" "${prev_ver:-previous}" "recovery-required"
-		err="自动回退失败，请通过 SSH 执行: mywrt repair 或 apk add --no-network --keys-dir /etc/mywrt/keys ${prev_core} ${prev_ui}"
+		err="自动回退失败，请通过 SSH 执行: mywrt repair 或 mywrt repair（先检查恢复材料）"
 		task_log "${tdir}" "CRITICAL: ${err}"
 		write_task_state "${tdir}" "recovery-required" 0 "自动回退失败，需要 SSH 应急恢复" "${err}" ""
 		return 1
 	else
 		# First-time install failure: remove newly added packages to return to pre-install clean state
 		task_log "${tdir}" "No previous version backup; reverting first-time install..."
-		if apk_cmd del --no-network luci-theme-mywrt mywrt-core >> "${tdir}/log.txt" 2>&1; then
+		if (apk_cmd del --no-network luci-theme-mywrt mywrt-core >> "${tdir}/log.txt" 2>&1 || true) &&
+		   ! apk_cmd info -e mywrt-core >/dev/null 2>&1 &&
+		   ! apk_cmd info -e luci-theme-mywrt >/dev/null 2>&1; then
 			append_history "rollback-first-install" "${from_ver}" "none" "rolled-back"
 			write_task_state "${tdir}" "rolled-back" 100 "首次安装失败，已回退到安装前干净状态" "" ""
 			return 0
@@ -732,44 +695,11 @@ run_update_tx() {
 	cur_ver="$(json_get_str "${CURRENT_JSON}" "version")"
 	[ -z "${cur_ver}" ] && cur_ver="0.0.0"
 
-	write_task_state "${tdir}" "checking" 10 "正在获取并验证签名更新清单" "" "${req_version}"
+	write_task_state "${tdir}" "checking" 10 "正在查询 GitHub 官方发行版" "" "${req_version}"
 	task_log "${tdir}" "Task ${task_id} started: channel=${req_channel} version=${req_version:-latest} source=${req_source}"
 
-	idx_url="${CONF_INDEX_BASE}/${req_channel}.json"
-	idx_sig_url="${CONF_INDEX_BASE}/${req_channel}.json.sig"
-	if ! fetch_url "${idx_url}" "${work}/channel.json" || ! fetch_url "${idx_sig_url}" "${work}/channel.json.sig"; then
-		write_task_state "${tdir}" "failed" 10 "检查更新失败" "无法下载渠道索引 ${idx_url}" ""
-		return 1
-	fi
-	key_id="$(json_get_str "${work}/channel.json" "signing_key_id")"
-	if [ -z "${key_id}" ] || ! verify_usign_file "${work}/channel.json" "${work}/channel.json.sig" "${key_id}"; then
-		write_task_state "${tdir}" "failed" 15 "渠道索引签名验证失败" "签名无效或密钥未被信任 (${key_id})" ""
-		return 1
-	fi
-	if ! verify_manifest_expiry "${work}/channel.json"; then
-		write_task_state "${tdir}" "failed" 15 "渠道索引已过期" "拒绝使用过期的渠道索引" ""
-		return 1
-	fi
-
-	latest_ver="$(json_get_str "${work}/channel.json" "latest_version")"
-	manifest_url="$(json_get_str "${work}/channel.json" "latest_manifest_url")"
-	if [ -n "${req_version}" ] && [ "${req_version}" != "${latest_ver}" ]; then
-		manifest_url="$(printf '%s' "${manifest_url}" | sed "s/${latest_ver}/${req_version}/g")"
-	fi
-	manifest_sig_url="${manifest_url}.sig"
-
-	if ! fetch_url "${manifest_url}" "${work}/manifest.json" || ! fetch_url "${manifest_sig_url}" "${work}/manifest.json.sig"; then
-		write_task_state "${tdir}" "failed" 20 "下载更新清单失败" "无法下载 ${manifest_url}" ""
-		return 1
-	fi
-
-	m_key="$(json_get_str "${work}/manifest.json" "signing_key_id")"
-	if [ -z "${m_key}" ] || ! verify_usign_file "${work}/manifest.json" "${work}/manifest.json.sig" "${m_key}"; then
-		write_task_state "${tdir}" "failed" 25 "更新清单签名无效" "manifest.json 数字签名验证失败" ""
-		return 1
-	fi
-	if ! verify_manifest_expiry "${work}/manifest.json"; then
-		write_task_state "${tdir}" "failed" 25 "更新清单已过期" "拒绝重放过期清单" ""
+	if ! resolve_release "${req_channel}" "${req_version}" "${work}"; then
+		write_task_state "${tdir}" "failed" 20 "检查更新失败" "GitHub 无完整兼容发行版或网络异常" ""
 		return 1
 	fi
 
@@ -797,34 +727,25 @@ run_update_tx() {
 	check_cancelled "${tdir}" && return 0
 
 	# Downloading phase
-	write_task_state "${tdir}" "downloading" 35 "正在下载签名安装包 (${m_ver})" "" "${m_ver}"
+	write_task_state "${tdir}" "downloading" 35 "正在下载安装包 (${m_ver})" "" "${m_ver}"
 	core_file="$(json_get_str "${work}/manifest.json" "core_filename")"
 	core_sha="$(json_get_str "${work}/manifest.json" "core_sha256")"
 	core_url="$(json_get_str "${work}/manifest.json" "core_url")"
-	core_mirror="$(json_get_str "${work}/manifest.json" "core_mirror_url")"
+	core_size="$(json_get_num "${work}/manifest.json" "core_size_bytes")"
 	ui_file="$(json_get_str "${work}/manifest.json" "ui_filename")"
 	ui_sha="$(json_get_str "${work}/manifest.json" "ui_sha256")"
 	ui_url="$(json_get_str "${work}/manifest.json" "ui_url")"
-	ui_mirror="$(json_get_str "${work}/manifest.json" "ui_mirror_url")"
-
-	if [ -n "${CONF_MIRROR_BASE}" ]; then
-		core_mirror="${CONF_MIRROR_BASE}/${core_file}"
-		ui_mirror="${CONF_MIRROR_BASE}/${ui_file}"
-	fi
-
-	if ! fetch_with_fallback "${core_url}" "${core_mirror}" "${work}/${core_file}" "${req_source}" "${tdir}"; then
-		write_task_state "${tdir}" "failed" 40 "下载失败" "无法下载 ${core_file}" "${m_ver}"
-		return 1
-	fi
-	if ! fetch_with_fallback "${ui_url}" "${ui_mirror}" "${work}/${ui_file}" "${req_source}" "${tdir}"; then
-		write_task_state "${tdir}" "failed" 45 "下载失败" "无法下载 ${ui_file}" "${m_ver}"
+	ui_size="$(json_get_num "${work}/manifest.json" "ui_size_bytes")"
+	if ! fetch_with_fallback "${core_url}" "${work}/${core_file}" "${req_source}" "${tdir}" "${core_sha}" "${core_size}" ||
+	   ! fetch_with_fallback "${ui_url}" "${work}/${ui_file}" "${req_source}" "${tdir}" "${ui_sha}" "${ui_size}"; then
+		write_task_state "${tdir}" "failed" 45 "下载或校验失败" "安装包未通过 GitHub SHA256 或大小校验" "${m_ver}"
 		return 1
 	fi
 
 	check_cancelled "${tdir}" && return 0
 
 	# Verifying phase
-	write_task_state "${tdir}" "verifying" 55 "正在校验 SHA256 与 APK v3 数字签名" "" "${m_ver}"
+	write_task_state "${tdir}" "verifying" 55 "正在校验 SHA256 与文件大小" "" "${m_ver}"
 	for pair in "${core_file}:${core_sha}" "${ui_file}:${ui_sha}"; do
 		fname="${pair%%:*}"
 		fsha="${pair#*:}"
@@ -839,17 +760,6 @@ run_update_tx() {
 			return 1
 		fi
 	done
-
-	tmp_keys="${work}/apk-keys"
-	if ! prepare_apk_keys_dir "${tmp_keys}"; then
-		write_task_state "${tdir}" "failed" 60 "缺少可信签名公钥" "未在 ${KEYS_DIR} 找到有效公钥" "${m_ver}"
-		return 1
-	fi
-	if ! apk_verify_pkg "${tmp_keys}" "${work}/${core_file}" >/dev/null 2>&1 \
-		|| ! apk_verify_pkg "${tmp_keys}" "${work}/${ui_file}" >/dev/null 2>&1; then
-		write_task_state "${tdir}" "failed" 60 "APK 签名验证失败" "软件包未通过可信签名验证，已拒绝安装" "${m_ver}"
-		return 1
-	fi
 
 	# Preflight phase
 	write_task_state "${tdir}" "preflight" 68 "正在执行包审计、空间检查与安装预演" "" "${m_ver}"
@@ -867,14 +777,12 @@ run_update_tx() {
 		return 1
 	fi
 
-	sim_ok=0
-	if [ -n "${MYWRT_APK_ROOT}" ]; then
-		apk_cmd add --simulate --no-network "${work}/${core_file}" "${work}/${ui_file}" > "${work}/sim.out" 2>&1 && sim_ok=1
-	else
-		apk_cmd add --simulate --no-network --keys-dir "${tmp_keys}" "${work}/${core_file}" "${work}/${ui_file}" > "${work}/sim.out" 2>&1 && sim_ok=1
-	fi
-	if [ "${sim_ok}" != "1" ]; then
+	if ! apk_cmd add --simulate --no-network --allow-untrusted "${work}/${core_file}" "${work}/${ui_file}" > "${work}/sim.out" 2>&1; then
 		write_task_state "${tdir}" "failed" 72 "安装预演失败" "$(tr '\n' ' ' < "${work}/sim.out")" "${m_ver}"
+		return 1
+	fi
+	if grep -E 'Installing|Upgrading|Downgrading|Purging|Removing|Reinstalling' "${work}/sim.out" | grep -Ev '(Installing|Upgrading|Downgrading|Reinstalling) (mywrt-core|luci-theme-mywrt)([[:space:]]|$)' | grep -q .; then
+		write_task_state "${tdir}" "failed" 72 "拒绝修改无关软件包" "$(tr '\n' ' ' < "${work}/sim.out")" "${m_ver}"
 		return 1
 	fi
 
@@ -883,9 +791,14 @@ run_update_tx() {
 	# Backing-up phase (point of no cancellation from here onward)
 	write_task_state "${tdir}" "backing-up" 78 "正在备份当前版本恢复材料" "" "${m_ver}"
 	mkdir -p "${BACKUP_DIR}"
-	if [ -f "${CURRENT_JSON}" ] && ls "${MYWRT_ETC}/backup/current"/*.apk >/dev/null 2>&1; then
+	if apk_cmd info -e mywrt-core >/dev/null 2>&1 || apk_cmd info -e luci-theme-mywrt >/dev/null 2>&1; then
+		if [ ! -f "${CURRENT_JSON}" ] || [ ! -f "${MYWRT_ETC}/backup/current/SHA256SUMS" ] ||
+		   ! (cd "${MYWRT_ETC}/backup/current" && sha256sum -c SHA256SUMS) >> "${tdir}/log.txt" 2>&1; then
+			write_task_state "${tdir}" "failed" 78 "缺少已校验的旧版本恢复材料" "拒绝覆盖不受管理的既有安装" "${m_ver}"
+			return 1
+		fi
 		rm -f "${BACKUP_DIR}"/*.apk "${BACKUP_DIR}/current.json"
-		cp "${MYWRT_ETC}/backup/current"/*.apk "${BACKUP_DIR}/"
+		cp "${MYWRT_ETC}/backup/current"/*.apk "${MYWRT_ETC}/backup/current/SHA256SUMS" "${BACKUP_DIR}/"
 		cp "${CURRENT_JSON}" "${BACKUP_DIR}/current.json"
 		task_log "${tdir}" "Promoted current verified APKs (${cur_ver}) into ${BACKUP_DIR}."
 	fi
@@ -894,14 +807,10 @@ run_update_tx() {
 	write_task_state "${tdir}" "installing" 85 "正在安装 MyWrt ${m_ver}（事务进行中不可取消）" "" "${m_ver}"
 	task_log "${tdir}" "Executing apk add --no-network for ${core_file} ${ui_file}"
 	inst_ok=0
-	if [ -n "${MYWRT_APK_ROOT}" ]; then
-		apk_cmd add --no-network "${work}/${core_file}" "${work}/${ui_file}" >> "${tdir}/log.txt" 2>&1 && inst_ok=1
-	else
-		apk_cmd add --no-network --keys-dir "${tmp_keys}" "${work}/${core_file}" "${work}/${ui_file}" >> "${tdir}/log.txt" 2>&1 && inst_ok=1
-	fi
+	apk_cmd add --no-network --allow-untrusted "${work}/${core_file}" "${work}/${ui_file}" >> "${tdir}/log.txt" 2>&1 && inst_ok=1
 	if [ "${inst_ok}" != "1" ]; then
 		task_log "${tdir}" "apk add failed; triggering rollback."
-		perform_rollback "${tdir}" "${m_ver}" "${tmp_keys}" || return 1
+		perform_rollback "${tdir}" "${m_ver}" || return 1
 		return 1
 	fi
 
@@ -909,7 +818,7 @@ run_update_tx() {
 	write_task_state "${tdir}" "validating" 93 "正在验证新版本文件与 RPC 服务" "" "${m_ver}"
 	if ! verify_installed_runtime "${tdir}"; then
 		task_log "${tdir}" "Post-install validation failed; triggering rollback."
-		perform_rollback "${tdir}" "${m_ver}" "${tmp_keys}" || return 1
+		perform_rollback "${tdir}" "${m_ver}" || return 1
 		return 1
 	fi
 
@@ -917,6 +826,7 @@ run_update_tx() {
 	mkdir -p "${MYWRT_ETC}/backup/current"
 	rm -f "${MYWRT_ETC}/backup/current"/*.apk
 	cp "${work}/${core_file}" "${work}/${ui_file}" "${MYWRT_ETC}/backup/current/"
+	printf '%s  %s\n%s  %s\n' "${core_sha}" "${core_file}" "${ui_sha}" "${ui_file}" > "${MYWRT_ETC}/backup/current/SHA256SUMS"
 	save_current_metadata "${m_ver}" "${m_apk_ver}" "${m_commit}" "${m_pwa}" "${m_channel}"
 	append_history "update" "${cur_ver}" "${m_ver}" "completed"
 
@@ -938,7 +848,11 @@ cmd_start_async() {
 	runner="/tmp/mywrt-tx-${task_id}.sh"
 	cp "$0" "${runner}"
 	chmod +x "${runner}"
-	nohup sh -c "\"${runner}\" _run \"${task_id}\" \"${req_channel}\" \"${req_version}\" \"${req_source}\" 0; rm -f \"${runner}\"" </dev/null >/dev/null 2>&1 &
+	if command -v setsid >/dev/null 2>&1; then
+		setsid sh -c '"$1" _run "$2" "$3" "$4" "$5" 0; rc=$?; rm -f "$1"; exit "$rc"' sh "${runner}" "${task_id}" "${req_channel}" "${req_version}" "${req_source}" </dev/null >/dev/null 2>&1 &
+	else
+		nohup sh -c '"$1" _run "$2" "$3" "$4" "$5" 0; rc=$?; rm -f "$1"; exit "$rc"' sh "${runner}" "${task_id}" "${req_channel}" "${req_version}" "${req_source}" </dev/null >/dev/null 2>&1 &
+	fi
 	printf '{"ok":true,"task_id":"%s"}\n' "${task_id}"
 }
 
@@ -953,14 +867,9 @@ cmd_rollback_sync() {
 	fi
 	work="$(mktemp -d)"
 	trap 'rm -rf "${work}"; release_lock' EXIT
-	tmp_keys="${work}/apk-keys"
-	if ! prepare_apk_keys_dir "${tmp_keys}"; then
-		write_task_state "${tdir}" "failed" 0 "缺少可信公钥" "未找到回退校验公钥" ""
-		printf '{"ok":false,"error":"缺少可信公钥"}\n'
-		return 1
-	fi
+	[ -f "${BACKUP_DIR}/current.json" ] && [ -f "${BACKUP_DIR}/SHA256SUMS" ] || { printf '{"ok":false,"error":"无可验证的回退版本"}\n'; return 1; }
 	cur_ver="$(json_get_str "${CURRENT_JSON}" "version")"
-	if perform_rollback "${tdir}" "${cur_ver:-unknown}" "${tmp_keys}"; then
+	if perform_rollback "${tdir}" "${cur_ver:-unknown}"; then
 		printf '{"ok":true,"task_id":"%s","state":"rolled-back"}\n' "${task_id}"
 		return 0
 	fi

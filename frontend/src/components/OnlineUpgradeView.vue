@@ -207,7 +207,11 @@ async function onConfirmRollback(): Promise<void> {
 }
 
 onMounted(() => {
-  void refreshStatus()
+  void refreshStatus().then(() => {
+    if (status.value?.available && autoCheckEnabled.value && !isRunning.value && !auth.isMockMode) {
+      void onCheckUpdate()
+    }
+  })
 })
 
 onBeforeUnmount(() => {
@@ -276,9 +280,9 @@ onBeforeUnmount(() => {
       <label>
         下载源策略
         <select v-model="selectedSource" :disabled="isRunning" @change="onSavePreferences">
-          <option value="auto">自动选择（可信镜像优先，失败回退 GitHub 官方）</option>
+          <option value="auto">自动选择（加速镜像优先，失败回退 GitHub 官方）</option>
           <option value="official">GitHub 官方直连</option>
-          <option value="mirror">优先可信加速镜像</option>
+          <option value="mirror">优先加速镜像</option>
         </select>
       </label>
 
@@ -306,7 +310,7 @@ onBeforeUnmount(() => {
           :disabled="checking || isRunning || !status.available"
           @click="onCheckUpdate"
         >
-          {{ checking ? '正在验证签名清单...' : '检查更新' }}
+          {{ checking ? '正在检查 GitHub 发行版...' : '检查更新' }}
         </button>
         <button
           v-if="pwaState.updateReady || pwaState.pendingVersion"
@@ -326,10 +330,6 @@ onBeforeUnmount(() => {
         <div v-if="checkResult.latestApkVersion" class="row between line">
           <small>APK 版本 / 大小</small>
           <span>{{ checkResult.latestApkVersion }} · {{ formatBytes(checkResult.totalSizeBytes) }}</span>
-        </div>
-        <div v-if="checkResult.signingKeyId" class="row between line">
-          <small>可信签名身份</small>
-          <span>{{ checkResult.signingKeyId }}</span>
         </div>
         <div v-if="checkResult.releaseNotes" class="sub" style="margin: 8px 0">
           {{ checkResult.releaseNotes }}

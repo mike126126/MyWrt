@@ -64,17 +64,15 @@ jobs:
             scripts/install/install-test.sh \
             scripts/uninstall/uninstall-test.sh \
             scripts/build/build-packages.sh \
-            scripts/build/package-release-zip.sh \
             scripts/macos/diagnose-router.sh \
             scripts/macos/install-mywrt.sh \
             scripts/macos/uninstall-mywrt.sh
-      - name: Validate JSON adapters, keyring, ACL, and ucode plugin static checks
+      - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '
             const fs = require("fs");
             for (const f of [
               "backend/acl/mywrt-core.json",
-              "keys/keyring.json",
               "adapters/openwrt/adapter.json",
               "adapters/immortalwrt/adapter.json",
               "adapters/fanchmwrt/adapter.json",
