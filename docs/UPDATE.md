@@ -13,3 +13,5 @@
 - 当前只目标适配 OpenWrt 25.12 APK，真实设备安装和在线更新尚需验证。不要使用早期签名 test.1–test.3 作为这套生命周期的起点。
 
 CLI: mywrt status / check-update / update / rollback / repair / uninstall。
+
+首次安装必须显式指定与发行说明一致的版本；SSH 同步安装、更新及回退使用临时副本执行，避免 APK 替换正在运行的更新器。安装与回退后均检查两个 APK 的实际版本，而不只检查软件包是否存在。

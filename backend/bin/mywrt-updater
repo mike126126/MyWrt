@@ -429,6 +429,15 @@ audit_apk_strict() {
 
 verify_installed_runtime() {
 	tdir="$1"
+	expected_apk_version="$2"
+	[ -n "${expected_apk_version}" ] || return 1
+	installed_packages="$(apk_cmd list --installed)" || return 1
+	for expected_name in mywrt-core luci-theme-mywrt; do
+		if ! printf '%s\n' "${installed_packages}" | awk -v wanted="${expected_name}-${expected_apk_version}" '$1 == wanted { found=1 } END { exit !found }'; then
+			task_log "${tdir}" "Validation failed: expected ${expected_name}-${expected_apk_version} is not installed"
+			return 1
+		fi
+	done
 	apk_cmd info -e mywrt-core >/dev/null 2>&1 || { task_log "${tdir}" "Validation failed: mywrt-core not in apk db"; return 1; }
 	apk_cmd info -e luci-theme-mywrt >/dev/null 2>&1 || { task_log "${tdir}" "Validation failed: luci-theme-mywrt not in apk db"; return 1; }
 
@@ -506,6 +515,7 @@ cmd_status() {
 	cur_commit="$(json_get_str "${CURRENT_JSON}" "git_commit")"
 	cur_pwa="$(json_get_str "${CURRENT_JSON}" "pwa_version")"
 	prev_ver="$(json_get_str "${BACKUP_DIR}/current.json" "version")"
+	prev_apk_ver="$(json_get_str "${BACKUP_DIR}/current.json" "apk_version")"
 	has_rollback="false"
 	if [ -n "${prev_ver}" ] && [ -f "${BACKUP_DIR}/SHA256SUMS" ] && ls "${BACKUP_DIR}"/mywrt-core-*.apk >/dev/null 2>&1 && ls "${BACKUP_DIR}"/luci-theme-mywrt-*.apk >/dev/null 2>&1; then
 		has_rollback="true"
@@ -633,7 +643,7 @@ perform_rollback() {
 			apk_cmd add --no-network --allow-untrusted "${prev_core}" "${prev_ui}" >> "${tdir}/log.txt" 2>&1 && add_ok=1
 		fi
 		if [ "${add_ok}" = "1" ]; then
-			if verify_installed_runtime "${tdir}"; then
+			if verify_installed_runtime "${tdir}" "${prev_apk_ver}"; then
 				cp -f "${BACKUP_DIR}/current.json" "${CURRENT_JSON}"
 				mkdir -p "${MYWRT_ETC}/backup/current"
 				rm -f "${MYWRT_ETC}/backup/current/"*.apk
@@ -645,7 +655,7 @@ perform_rollback() {
 			fi
 		fi
 		append_history "rollback" "${from_ver}" "${prev_ver:-previous}" "recovery-required"
-		err="自动回退失败，请通过 SSH 执行: mywrt repair 或 mywrt repair（先检查恢复材料）"
+		err="自动回退失败，请先通过 SSH 检查恢复材料和任务日志，再执行 mywrt repair"
 		task_log "${tdir}" "CRITICAL: ${err}"
 		write_task_state "${tdir}" "recovery-required" 0 "自动回退失败，需要 SSH 应急恢复" "${err}" ""
 		return 1
@@ -816,7 +826,7 @@ run_update_tx() {
 
 	# Validating phase
 	write_task_state "${tdir}" "validating" 93 "正在验证新版本文件与 RPC 服务" "" "${m_ver}"
-	if ! verify_installed_runtime "${tdir}"; then
+	if ! verify_installed_runtime "${tdir}" "${m_apk_ver}"; then
 		task_log "${tdir}" "Post-install validation failed; triggering rollback."
 		perform_rollback "${tdir}" "${m_ver}" || return 1
 		return 1
@@ -971,6 +981,16 @@ cmd_preferences() {
 EOF
 }
 
+# The installed script may be replaced during an APK transaction.
+# Execute synchronous update and rollback from a private copy as well.
+run_isolated_sync() {
+	sync_dir="$(mktemp -d)" || return 1
+	trap 'rm -rf "${sync_dir}"' EXIT
+	cp "$0" "${sync_dir}/updater" || return 1
+	chmod 700 "${sync_dir}/updater" || return 1
+	"${sync_dir}/updater" "$@"
+}
+
 ACTION="${1:-status}"
 shift || true
 
@@ -981,13 +1001,14 @@ case "${ACTION}" in
 	_run) run_update_tx "$1" "${2:-}" "${3:-}" "${4:-}" "${5:-0}" ;;
 	run-sync)
 		tid="cli-$(date -u '+%Y%m%d%H%M%S')-$$"
-		run_update_tx "${tid}" "${1:-}" "${2:-}" "${3:-}" "${4:-0}"
+		run_isolated_sync _run "${tid}" "${1:-}" "${2:-}" "${3:-}" "${4:-0}"
 		;;
 	progress) cmd_progress "${1:-}" ;;
 	logs) cmd_logs "${1:-}" ;;
 	cancel) cmd_cancel "${1:-}" ;;
 	history) cmd_history ;;
-	rollback) cmd_rollback_sync ;;
+	rollback) run_isolated_sync _rollback ;;
+	_rollback) cmd_rollback_sync ;;
 	preferences) cmd_preferences "$@" ;;
 	*)
 		printf 'Usage: mywrt-updater {status|check|start|run-sync|progress|logs|cancel|history|rollback|preferences}\n' >&2

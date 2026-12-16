@@ -6,6 +6,7 @@ All notable changes to MyWrt are documented in this file.
 
 ### Changed
 - Simplified online updates and the self-contained installer to use official GitHub Releases metadata, HTTPS, mandatory asset SHA256 and size verification, and mirror fallback. Removed custom signing key and channel-index requirements; retained local APK audit, dry-run, rollback and runtime checks.
+- Require an explicit first-install version, isolate synchronous updater execution from APK replacement, and verify both installed APK versions before reporting successful update or rollback.
 - Fixed the SDK build script shebang and documented intentional child-shell expansion in the detached updater without disabling global shell audits.
 
 ## [0.1.0-alpha.1] - 2026-12-16

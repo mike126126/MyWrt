@@ -38,6 +38,7 @@ fi
 if apk info -e mywrt-core >/dev/null 2>&1 || apk info -e luci-theme-mywrt >/dev/null 2>&1; then
 	fail 'Untracked MyWrt installation; preserve it and use manual recovery.'
 fi
+[ -n "${VERSION}" ] || fail 'First installation requires --version from the verified release instructions.'
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 write_updater() {
