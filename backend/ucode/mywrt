@@ -1,0 +1,205 @@
+// MyWrt core read-only rpcd ucode extension (/usr/share/rpcd/ucode/mywrt).
+// Registers the `mywrt` ubus object. No shell-injection surface, no write methods in alpha.1.
+'use strict';
+
+import { access, open, popen, readfile, glob } from 'fs';
+import { statvfs } from 'luci.core';
+
+function detectPkgManager() {
+	if (access('/usr/bin/apk'))
+		return 'apk';
+	if (access('/bin/opkg'))
+		return 'opkg';
+	return 'unknown';
+}
+
+function readOsRelease() {
+	const raw = readfile('/etc/os-release') || '';
+	const out = {};
+	for (let line in split(raw, '\n')) {
+		const m = match(line, /^([A-Z0-9_]+)=(.+)$/);
+		if (m)
+			out[m[1]] = replace(m[2], /^"|"$/g, '');
+	}
+	return out;
+}
+
+function readArch() {
+	const apkArch = trim(readfile('/etc/apk/arch') || '');
+	if (length(apkArch))
+		return apkArch;
+	const osr = readOsRelease();
+	return osr.OPENWRT_ARCH || 'unknown';
+}
+
+function readCpuTicks() {
+	const fd = open('/proc/stat', 'r');
+	if (!fd)
+		return null;
+	const first = fd.read('line');
+	fd.close();
+	if (!first)
+		return null;
+	const parts = split(trim(first), /\s+/);
+	if (parts[0] != 'cpu' || length(parts) < 5)
+		return null;
+	let total = 0;
+	for (let i = 1; i < length(parts); i++)
+		total += int(parts[i]);
+	const idle = int(parts[4]) + (length(parts) > 5 ? int(parts[5]) : 0);
+	return { total, idle };
+}
+
+function readTemperatureC() {
+	const zones = glob('/sys/class/thermal/thermal_zone*/temp') || [];
+	for (let z in zones) {
+		const raw = trim(readfile(z) || '');
+		if (!length(raw))
+			continue;
+		const val = int(raw);
+		if (val > 1000 && val < 150000)
+			return val / 1000.0;
+		if (val > 0 && val < 150)
+			return val;
+	}
+	return null;
+}
+
+function readMounts() {
+	const fd = open('/proc/mounts', 'r');
+	if (!fd)
+		return [];
+	const out = [];
+	const seen = {};
+	for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+		const cols = split(trim(line), ' ');
+		const device = cols[0];
+		const mount = cols[1];
+		const fstype = cols[2];
+		if (!mount || seen[mount])
+			continue;
+		if (fstype == 'proc' || fstype == 'sysfs' || fstype == 'devtmpfs' || fstype == 'cgroup2' || fstype == 'debugfs' || fstype == 'pstore')
+			continue;
+		seen[mount] = true;
+		const st = statvfs(mount);
+		if (st && st.blocks > 0) {
+			push(out, {
+				device,
+				mount,
+				size: st.bsize * st.blocks,
+				avail: st.bsize * st.bavail,
+				free: st.bsize * st.bfree
+			});
+		}
+	}
+	fd.close();
+	return out;
+}
+
+function readNeighbors() {
+	const out = [];
+	const fd = popen('/sbin/ip -4 neigh show 2>/dev/null', 'r');
+	if (fd) {
+		for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+			const parts = split(trim(line), /\s+/);
+			const ip = parts[0];
+			let device = '';
+			let mac = '';
+			const state = parts[length(parts) - 1] || '';
+			for (let i = 1; i < length(parts) - 1; i++) {
+				if (parts[i] == 'dev')
+					device = parts[i + 1];
+				else if (parts[i] == 'lladdr')
+					mac = parts[i + 1];
+			}
+			if (ip && mac)
+				push(out, { ip, mac, device, state });
+		}
+		fd.close();
+		return out;
+	}
+	return out;
+}
+
+function readPackages() {
+	const pm = detectPkgManager();
+	const pkgs = [];
+	if (pm == 'apk') {
+		const fd = popen('/usr/bin/apk list --installed 2>/dev/null', 'r');
+		if (fd) {
+			for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+				const tok = split(trim(line), ' ')[0] || '';
+				const m = match(tok, /^(.+)-([0-9][^-]*(?:-r[0-9]+)?)$/);
+				if (m)
+					push(pkgs, { name: m[1], version: m[2] });
+				else if (length(tok))
+					push(pkgs, { name: tok, version: '' });
+			}
+			fd.close();
+		}
+	} else if (pm == 'opkg') {
+		const fd = popen('/bin/opkg list-installed 2>/dev/null', 'r');
+		if (fd) {
+			for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+				const m = match(trim(line), /^(\S+)\s+-\s+(.+)$/);
+				if (m)
+					push(pkgs, { name: m[1], version: m[2] });
+			}
+			fd.close();
+		}
+	}
+	return { package_manager: pm, packages: pkgs };
+}
+
+const methods = {
+	capabilities: {
+		call: function() {
+			const osr = readOsRelease();
+			return {
+				distro: osr.NAME || 'OpenWrt',
+				version: osr.VERSION_ID || osr.VERSION || 'unknown',
+				arch: readArch(),
+				package_manager: detectPkgManager(),
+				luci_menu_type: access('/usr/share/luci/menu.d') ? 'js' : 'lua'
+			};
+		}
+	},
+
+	status: {
+		call: function() {
+			return {
+				cpu: readCpuTicks(),
+				temperature_c: readTemperatureC(),
+				arch: readArch(),
+				package_manager: detectPkgManager(),
+				mounts: readMounts()
+			};
+		}
+	},
+
+	clients: {
+		call: function() {
+			return {
+				neighbors: readNeighbors(),
+				wifi_stations: []
+			};
+		}
+	},
+
+	packages: {
+		call: function() {
+			return readPackages();
+		}
+	},
+
+	version: {
+		call: function() {
+			return {
+				name: 'mywrt-core',
+				version: '0.1.0-alpha.1'
+			};
+		}
+	}
+};
+
+return { mywrt: methods };

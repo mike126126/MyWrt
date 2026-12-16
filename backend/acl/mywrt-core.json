@@ -1,0 +1,35 @@
+{
+	"mywrt-core-readonly": {
+		"description": "Grant authenticated MyWrt read-only access to system, network, clients, and package discovery",
+		"read": {
+			"ubus": {
+				"mywrt": [
+					"capabilities",
+					"clients",
+					"packages",
+					"status",
+					"version"
+				],
+				"system": [
+					"board",
+					"info"
+				],
+				"network.interface": [
+					"dump"
+				],
+				"network.device": [
+					"status"
+				],
+				"luci-rpc": [
+					"getDHCPLeases",
+					"getHostHints",
+					"getWirelessDevices"
+				],
+				"luci": [
+					"getInitList",
+					"getMountPoints"
+				]
+			}
+		}
+	}
+}

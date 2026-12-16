@@ -1,0 +1,41 @@
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=luci-theme-mywrt
+PKG_VERSION:=0.1.0_alpha1
+PKG_RELEASE:=1
+PKG_LICENSE:=Apache-2.0
+PKG_MAINTAINER:=MyWrt Contributors
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/luci-theme-mywrt
+  SECTION:=luci
+  CATEGORY:=LuCI
+  SUBMENU:=4. Themes
+  TITLE:=MyWrt responsive PWA router management UI
+  PKGARCH:=all
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +mywrt-core
+endef
+
+define Package/luci-theme-mywrt/description
+  MyWrt cross-platform responsive PWA router management interface served at /mywrt/.
+  Coexists safely alongside existing LuCI themes without overriding default theme,
+  network, firewall, or system settings.
+endef
+
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)
+endef
+
+define Build/Configure
+endef
+
+define Build/Compile
+endef
+
+define Package/luci-theme-mywrt/install
+	$(INSTALL_DIR) $(1)/www/mywrt
+	$(CP) $(CURDIR)/files/www/mywrt/. $(1)/www/mywrt/
+endef
+
+$(eval $(call BuildPackage,luci-theme-mywrt))

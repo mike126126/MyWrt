@@ -1,0 +1,37 @@
+name: MyWrt CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+jobs:
+  frontend-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify prototype baseline untouched
+        working-directory: .
+        run: |
+          sha256sum -c <<'EOF'
+          0bbadf4b89e3ba2c9f10096df2a40155ebee41c41419efec5e10def80d28297d  prototype/v0.1/center.css
+          91c9eff2ea941672548be281ff0c4edff80eac8a5d138282370a2b97b065516b  prototype/v0.1/center.js
+          e032f641358d24870863887f4b3dccda2e51c9b4c7a0e8b8324d7a9d25334e5a  prototype/v0.1/index.html
+          8fc862669a3351288e88c4c5792e5706a692ab3adae90f6875ef72a52c252c2b  prototype/v0.1/navigation.css
+          1ea04c532e7ecb9e0b6b8da1aaac52e69f96897d6472cbb79d66e58c87e6f0c2  prototype/v0.1/navigation.js
+          54759064471e11b63c3bbf1de386135e7eac58fa40645b485b23c5cb262f750f  prototype/v0.1/README.md
+          EOF
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build

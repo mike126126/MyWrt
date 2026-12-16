@@ -1,0 +1,8 @@
+node_modules/
+dist/
+frontend/dist/
+frontend/dist-mock/
+frontend/playwright-report/
+frontend/test-results/
+*.log
+.DS_Store

@@ -1,0 +1,22 @@
+{
+  "id": "openwrt",
+  "name": "OpenWrt",
+  "match": {
+    "distribution": ["openwrt"],
+    "id": ["openwrt"]
+  },
+  "defaultPackageManager": {
+    "gte25": "apk",
+    "lt25": "opkg"
+  },
+  "ubusObjects": {
+    "system": "system",
+    "networkInterface": "network.interface",
+    "networkDevice": "network.device",
+    "luciRpc": "luci-rpc",
+    "luci": "luci",
+    "uci": "uci",
+    "mywrt": "mywrt"
+  },
+  "notes": "Baseline OpenWrt 25.12+ APK / uHTTPd / rpcd / ucode target."
+}
