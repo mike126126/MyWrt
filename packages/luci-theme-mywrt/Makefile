@@ -18,7 +18,7 @@ define Package/luci-theme-mywrt
 endef
 
 define Package/luci-theme-mywrt/description
-  MyWrt cross-platform responsive PWA router management interface served at /mywrt/.
+  MyWrt standard LuCI theme serving a single responsive PWA at the router root.
   Registers a standard LuCI theme; selecting it opens the responsive MyWrt PWA.
   Preserves the selected theme at installation and native compatibility pages.
 endef
@@ -34,21 +34,22 @@ define Build/Compile
 endef
 
 define Package/luci-theme-mywrt/install
-	$(INSTALL_DIR) $(1)/www/mywrt
-	$(CP) $(CURDIR)/files/www/mywrt/. $(1)/www/mywrt/
+	$(INSTALL_DIR) $(1)/www/luci-static/mywrt
+	$(CP) $(CURDIR)/files/www/luci-static/mywrt/. $(1)/www/luci-static/mywrt/
+	$(INSTALL_DATA) $(CURDIR)/files/www/luci-static/mywrt/sw.js $(1)/www/mywrt-sw.js
 	$(CP) $(CURDIR)/root/. $(1)/
 endef
 
 define Package/luci-theme-mywrt/postinst
 #!/bin/sh
-[ -n "$IPKG_INSTROOT" ] && exit 0
+[ -n "${IPKG_INSTROOT}" ] && exit 0
 /usr/libexec/mywrt/theme-register register
 endef
 
 define Package/luci-theme-mywrt/prerm
 #!/bin/sh
-[ -n "$IPKG_INSTROOT" ] && exit 0
-[ "$1" = upgrade ] && exit 0
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+[ "${PKG_UPGRADE:-0}" = 1 ] && exit 0
 /usr/libexec/mywrt/theme-register unregister
 endef
 

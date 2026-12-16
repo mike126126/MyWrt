@@ -1,0 +1,4 @@
+#!/bin/sh
+# uHTTPd CGI index. Only GET/HEAD of the exact router root is accepted.
+theme="$(uci -q get luci.main.mediaurlbase || true)"
+exec /usr/libexec/mywrt/root-response "$theme" /www/luci-static/mywrt/index.html "${REQUEST_METHOD:-GET}" "${REQUEST_URI:-/invalid}"

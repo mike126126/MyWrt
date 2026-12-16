@@ -33,7 +33,7 @@ mkdir -p \
   "${SDK_DIR}/package/mywrt-core/files/usr/share/rpcd/acl.d" \
   "${SDK_DIR}/package/mywrt-core/files/usr/libexec/mywrt" \
   "${SDK_DIR}/package/mywrt-core/files/usr/bin" \
-  "${SDK_DIR}/package/luci-theme-mywrt/files/www/mywrt"
+  "${SDK_DIR}/package/luci-theme-mywrt/files/www/luci-static/mywrt"
 
 cp "${REPO_ROOT}/packages/mywrt-core/Makefile" "${SDK_DIR}/package/mywrt-core/Makefile"
 sed -e "s/0\.1\.0-alpha\.1-test\.3/${MYWRT_SEMVER}/g" -e "s/0\.1\.0_alpha1-r3/${APK_VERSION}/g" "${REPO_ROOT}/backend/ucode/mywrt" > "${SDK_DIR}/package/mywrt-core/files/usr/share/rpcd/ucode/mywrt"
@@ -43,8 +43,10 @@ cp "${REPO_ROOT}/backend/bin/mywrt" "${SDK_DIR}/package/mywrt-core/files/usr/bin
 
 cp "${REPO_ROOT}/packages/luci-theme-mywrt/Makefile" "${SDK_DIR}/package/luci-theme-mywrt/Makefile"
 cp -R "${REPO_ROOT}/packages/luci-theme-mywrt/root" "${SDK_DIR}/package/luci-theme-mywrt/"
+install -m 755 "${REPO_ROOT}/packages/luci-theme-mywrt/integration/root-response.sh" "${SDK_DIR}/package/luci-theme-mywrt/root/usr/libexec/mywrt/root-response"
+chmod 755 "${SDK_DIR}/package/luci-theme-mywrt/root/www/cgi-bin/mywrt-root"
 chmod 755 "${SDK_DIR}/package/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register" "${SDK_DIR}/package/luci-theme-mywrt/root/etc/uci-defaults/30-luci-theme-mywrt"
-cp -R "${REPO_ROOT}/frontend/dist/." "${SDK_DIR}/package/luci-theme-mywrt/files/www/mywrt/"
+cp -R "${REPO_ROOT}/frontend/dist/." "${SDK_DIR}/package/luci-theme-mywrt/files/www/luci-static/mywrt/"
 
 echo "==> 3. Compiling APK packages with OpenWrt 25.12.6 SDK..."
 (
@@ -75,7 +77,7 @@ for fname in "${CORE_FILE}" "${UI_FILE}"; do
   while IFS= read -r fpath; do
     case "${fpath}" in *..*|/*) exit 1 ;; esac
     case "${fname}:${fpath}" in
-      mywrt-core-*:lib/apk/packages/mywrt-core.list|mywrt-core-*:usr/share/rpcd/acl.d/mywrt-core.json|mywrt-core-*:usr/share/rpcd/ucode/mywrt|mywrt-core-*:usr/libexec/mywrt/mywrt-updater|mywrt-core-*:usr/bin/mywrt|luci-theme-mywrt-*:lib/apk/packages/luci-theme-mywrt.list|luci-theme-mywrt-*:www/mywrt/*|luci-theme-mywrt-*:www/luci-static/mywrt/entry.js|luci-theme-mywrt-*:etc/uci-defaults/30-luci-theme-mywrt|luci-theme-mywrt-*:usr/libexec/mywrt/theme-register|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/header.ut|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/footer.ut|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/sysauth.ut) ;;
+      mywrt-core-*:lib/apk/packages/mywrt-core.list|mywrt-core-*:usr/share/rpcd/acl.d/mywrt-core.json|mywrt-core-*:usr/share/rpcd/ucode/mywrt|mywrt-core-*:usr/libexec/mywrt/mywrt-updater|mywrt-core-*:usr/bin/mywrt|luci-theme-mywrt-*:lib/apk/packages/luci-theme-mywrt.list|luci-theme-mywrt-*:www/luci-static/mywrt/*|luci-theme-mywrt-*:www/mywrt-sw.js|luci-theme-mywrt-*:www/cgi-bin/mywrt-root|luci-theme-mywrt-*:usr/libexec/mywrt/root-response|luci-theme-mywrt-*:www/luci-static/resources/menu-mywrt.js|luci-theme-mywrt-*:etc/uci-defaults/30-luci-theme-mywrt|luci-theme-mywrt-*:usr/libexec/mywrt/theme-register|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/header.ut|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/footer.ut|luci-theme-mywrt-*:usr/share/ucode/luci/template/themes/mywrt/sysauth.ut) ;;
       *) echo "Unexpected path in ${fname}: ${fpath}" >&2; exit 1 ;;
     esac
   done <<< "${files}"

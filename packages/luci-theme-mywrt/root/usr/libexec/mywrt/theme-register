@@ -1,23 +1,90 @@
 #!/bin/sh
-# Only manage the standard LuCI theme registration; never modify network settings.
+# Standard LuCI registry plus a reversible uHTTPd index. Never modify listeners,
+# TLS, network settings, native index.html, LuCI dispatcher, or other themes.
 set -eu
+umask 077
+ROOT="${MYWRT_THEME_ROOT:-}"
 THEME=/luci-static/mywrt
 BOOTSTRAP=/luci-static/bootstrap
+INDEX=cgi-bin/mywrt-root
+STATE="$ROOT/etc/mywrt/theme-root-index"
+error() { printf 'MyWrt theme: %s\n' "$*" >&2; exit 1; }
+get() { uci -q get "$1" || true; }
+clean_config() {
+	[ -z "$(uci changes "$1")" ] || error "Uncommitted $1 changes; save or revert them first."
+}
+reload_http() {
+	"$ROOT/etc/init.d/uhttpd" reload || error 'uHTTPd reload failed; restore the previous index via SSH.'
+}
+preflight() {
+	[ "$(get uhttpd.main.home)" = /www ] || error 'Unsupported web document root.'
+	cgi="$(get uhttpd.main.cgi_prefix)"
+	[ -z "$cgi" ] || [ "$cgi" = /cgi-bin ] || error 'Unsupported CGI prefix.'
+	[ -f "$ROOT/www/index.html" ] &&
+		grep -Eq 'URL=/?cgi-bin/luci/?[" ]' "$ROOT/www/index.html" || error 'Nonstandard OpenWrt homepage; refusing to replace index selection.'
+	clean_config uhttpd
+	clean_config luci
+	index="$(get uhttpd.main.index_page)"
+	case "$index" in
+		"") [ ! -f "$STATE" ] || [ "$(cat "$STATE")" = absent ] || error 'Index recovery record conflicts with current settings.' ;;
+		index.html) [ ! -f "$STATE" ] || [ "$(cat "$STATE")" = index.html ] || error 'Index recovery record conflicts with current settings.' ;;
+		"$INDEX") [ -f "$STATE" ] || error 'MyWrt index exists without a recovery record.' ;;
+		*) error 'Custom uHTTPd index detected; no configuration changed.' ;;
+	esac
+}
+attach_root() {
+	preflight
+	[ -x "$ROOT/www/cgi-bin/mywrt-root" ] && [ -x "$ROOT/usr/libexec/mywrt/root-response" ] || error 'Root entry assets missing.'
+	[ -r "$ROOT/www/luci-static/mywrt/index.html" ] || error 'App Shell missing.'
+	index="$(get uhttpd.main.index_page)"
+	if [ "$index" != "$INDEX" ]; then
+		mkdir -p "$ROOT/etc/mywrt"
+		printf '%s\n' "${index:-absent}" > "$STATE.tmp"
+		mv "$STATE.tmp" "$STATE"
+		uci set "uhttpd.main.index_page=$INDEX"
+		uci commit uhttpd
+		reload_http
+	fi
+}
+detach_root() {
+	index="$(get uhttpd.main.index_page)"
+	if [ "$index" = "$INDEX" ]; then
+		clean_config uhttpd
+		[ -r "$STATE" ] || error 'Missing index recovery record; refusing unsafe removal.'
+		previous="$(cat "$STATE")"
+		case "$previous" in
+			absent) uci -q delete uhttpd.main.index_page ;;
+			index.html) uci set uhttpd.main.index_page=index.html ;;
+			*) error 'Invalid index recovery record.' ;;
+		esac
+		uci commit uhttpd
+		reload_http
+	elif [ -n "$index" ]; then
+		case " $index " in *" $INDEX "*) error 'Custom index includes MyWrt; remove that entry before uninstall.' ;; esac
+	fi
+	rm -f "$STATE"
+}
 case "${1:-}" in
+	preflight) preflight ;;
 	register)
-		uci -q set luci.themes.MyWrt="$THEME"
-		uci commit luci
+		attach_root
+		if [ "$(get luci.themes.MyWrt)" != "$THEME" ]; then
+			clean_config luci
+			uci set "luci.themes.MyWrt=$THEME"
+			uci commit luci
+		fi
 		;;
+	detach-root) detach_root ;;
 	unregister)
-		active="$(uci -q get luci.main.mediaurlbase || true)"
-		if [ "$active" = "$THEME" ]; then
-			# Bootstrap is a required dependency and is the guaranteed fallback.
-			[ -f /usr/share/ucode/luci/template/themes/bootstrap/header.ut ] || exit 1
-			uci set luci.main.mediaurlbase="$BOOTSTRAP"
+		clean_config luci
+		detach_root
+		if [ "$(get luci.main.mediaurlbase)" = "$THEME" ]; then
+			[ -f "$ROOT/usr/share/ucode/luci/template/themes/bootstrap/header.ut" ] || error 'No fallback theme.'
+			uci set "luci.main.mediaurlbase=$BOOTSTRAP"
 		fi
 		uci -q delete luci.themes.MyWrt || true
 		uci commit luci
 		;;
 	*) exit 2 ;;
 esac
-rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -f "$ROOT/tmp/luci-indexcache" "$ROOT/tmp/luci-indexcache."*

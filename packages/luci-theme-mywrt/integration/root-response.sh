@@ -1,5 +1,5 @@
 #!/bin/sh
-# Root-response integration candidate. Not yet installed by the APK.
+# Root-response invoked by the package-owned uHTTPd CGI index.
 # Arguments are supplied exclusively by the future fixed CGI wrapper, never HTTP input.
 set -eu
 theme="$1"
@@ -16,7 +16,7 @@ case "$method" in
 	*) printf 'Status: 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nCache-Control: no-store\r\n\r\n'; exit 0 ;;
 esac
 if [ "$theme" != /luci-static/mywrt ] || [ ! -r "$shell_file" ]; then
-	# The future integration may only use this fallback on a verified stock homepage.
+	# Registration verifies the stock homepage; preserve it untouched.
 	printf 'Status: 302 Found\r\nLocation: /index.html\r\nCache-Control: no-store\r\n\r\n'
 	exit 0
 fi

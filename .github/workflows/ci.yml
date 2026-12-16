@@ -59,6 +59,7 @@ jobs:
           shellcheck -x \
             install.sh \
             packages/luci-theme-mywrt/integration/root-response.sh \
+            packages/luci-theme-mywrt/root/www/cgi-bin/mywrt-root \
             packages/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register \
             packages/luci-theme-mywrt/root/etc/uci-defaults/30-luci-theme-mywrt \
             backend/bin/mywrt-updater \

@@ -75,6 +75,9 @@ case "${CMD}" in
 		PKGS=""
 		[ "${HAS_UI}" = "1" ] && PKGS="${PKGS} luci-theme-mywrt"
 		[ "${HAS_CORE}" = "1" ] && PKGS="${PKGS} mywrt-core"
+		if [ "${HAS_UI}" = 1 ] && [ -x /usr/libexec/mywrt/theme-register ]; then
+			/usr/libexec/mywrt/theme-register unregister
+		fi
 		# shellcheck disable=SC2086
 		apk del --no-network ${PKGS}
 		[ -x /etc/init.d/rpcd ] && (/etc/init.d/rpcd reload >/dev/null 2>&1 || true)

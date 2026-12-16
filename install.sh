@@ -33,7 +33,9 @@ done
 printf 'MyWrt | %s | %s | %s\n' "${distro}" "${release}" "$(uname -m)"
 [ "${DIAGNOSE}" = 0 ] || exit 0
 if [ -x /usr/libexec/mywrt/mywrt-updater ] && [ -f /etc/mywrt/state/current.json ]; then
-	exec /usr/libexec/mywrt/mywrt-updater run-sync "${CHANNEL}" "${VERSION}" "${SOURCE}" 0
+	# The old r5 updater's file allow-list cannot install the new root theme.
+	# A clean install preserves the stock router configuration and avoids stale state.
+	fail 'Existing MyWrt detected. Switch to the previous theme, then run mywrt uninstall before installing this root-entry test build. For later root-theme releases use mywrt update.'
 fi
 if apk info -e mywrt-core >/dev/null 2>&1 || apk info -e luci-theme-mywrt >/dev/null 2>&1; then
 	fail 'Untracked MyWrt installation; preserve it and use manual recovery.'
