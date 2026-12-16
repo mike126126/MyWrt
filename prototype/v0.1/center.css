@@ -1,0 +1,37 @@
+.modules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start;margin:18px 0 26px}
+.modules article{padding:21px 23px}
+.modules h2{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.modules h2:before{content:'';height:16px;width:4px;background:var(--tone);border-radius:9px}
+.modules .action{padding:14px 0;gap:10px;font-size:15px;font-weight:550}
+.modules .action small{font-weight:400;line-height:1.45}
+.modules .action:last-child{padding-bottom:0}
+.modules .icon{border-radius:12px}
+.finder{width:100%;padding:12px 16px;border:1px solid #e0e7f2;background:white;border-radius:15px;color:#54647c;font-size:14px;margin-bottom:16px}
+.finder strong{color:#162944;margin-right:auto}
+.finder svg:first-child{color:var(--blue)}
+.finder small{font-size:12px}
+.launch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0;margin:8px 0 18px;background:white;border:1px solid #e7ebf2;border-radius:18px;padding:16px 4px}
+.launch button{flex-direction:column;justify-content:flex-start;gap:8px;font-size:13px}
+.launch .icon{background:var(--t);color:var(--a)}
+dialog{width:min(510px,95%);max-height:88dvh;overscroll-behavior:contain}
+dialog>div:first-child{position:sticky;top:-1px;background:white;z-index:2;padding:6px 0 12px;box-shadow:0 -26px white}
+dialog>div:first-child button{padding:5px}
+dialog label{display:block;font-size:14px;margin-top:12px}
+dialog .context{margin:0 0 14px;font-size:12px;line-height:1.65;color:#64748b}
+dialog .line{gap:14px;overflow-wrap:anywhere}
+dialog .line small{flex:none}
+dialog .entry{padding:14px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.entry .sub{line-height:1.55;font-size:13px}
+.entry button{flex:none;font-size:13px}
+dialog .bar{height:6px;border-radius:8px;background:#eef2f7;margin-top:9px;overflow:hidden}
+.bar i{height:100%;display:block;border-radius:8px;background:linear-gradient(90deg,#2467f4,#60a5fa)}
+dialog .tabs{background:#edf2fa;margin:12px 0}
+dialog .tabs button{flex:1;justify-content:center}
+dialog .tabs .on{color:var(--blue);background:white;box-shadow:0 1px 4px #193d7221}
+dialog .action{font-size:15px}
+dialog progress{width:100%;accent-color:var(--blue)}
+dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.8 monospace;background:#f2f6fc;border-radius:12px;padding:14px}
+dialog form{margin:0}
+dialog .back{font-size:13px;color:var(--blue);margin:0 0 12px}
+.note{font-size:12px;text-align:center;color:#65748b;margin:18px 0}
+@media(max-width:760px){.modules{grid-template-columns:1fr;gap:14px}.modules article{padding:18px}.launch button{font-size:12px}.finder{gap:7px;padding:12px}.finder small{font-size:11px}dialog{padding:18px}.title .sub{font-size:11px}}
