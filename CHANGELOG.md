@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.5] - 2026-12-16 (development, pending acceptance)
 
+- Embed fixed APK digests in the checksum-verified first-install script; provide automatic mirror fallback for the installer and packages, bounded network timeouts and a repository-owned CDN release catalog for API fallback.
 - Register MyWrt as a standard LuCI theme with explicit selection, native settings fallback and package-managed removal; preserve the responsive PWA and prototype.
 
 ## [0.1.0-alpha.1-test.4] - 2026-12-16 (development, pending acceptance)

@@ -2,17 +2,17 @@
 
 ## 1. 安全并存原则
 
-自 test.4 起，使用 GitHub Releases 的自包含安装器，不使用早期 test.1–test.3 签名测试包作为在线升级起点。
+自 test.5 起，使用 GitHub Releases 的自包含安装器，不使用早期 test.1–test.3 签名测试包作为在线升级起点。
 
 - `mywrt-core` 安装 rpcd 扩展、ACL、更新器与 SSH CLI；`luci-theme-mywrt` 安装 `/www/mywrt/*`。
 - 以标准 LuCI 主题注册 MyWrt，不自动改变当前主题；不修改网络、防火墙、SSH、TLS、DNS 或密码，不重启路由器。
-- 安装器由固定 Release 提供，执行前必须核实其 SHA256；安装器从官方 GitHub API 获取 APK 的大小和 SHA256，镜像仅提供文件字节。
+- 安装器由固定 Release 提供，执行前必须核实其 SHA256；安装器内置该版本两个 APK 的大小和 SHA256，无需访问 GitHub API。发行说明中的命令自动在国内加速镜像与官方源间切换。
 - 对已通过完整性和路径审计的本地 APK，事务级使用 `apk add --no-network --allow-untrusted`，不修改全局信任策略，不跳过依赖检查。先预演，安装后检查实际版本、文件及 RPC，失败尝试回退。
 - 目前只验证 OpenWrt 25.12 APK 构建，真实 E20C 安装尚待验收。
 
 ## 2. SSH 一键安装（无需 Node.js / SDK / Docker）
 
-使用已发布的 test.4 或后续兼容预发行版。在官方 Releases 页面打开对应版本，复制其发行说明中的完整安装命令（含固定版本号及 SHA256）；不要执行未经核实的远端脚本。
+使用已发布的 test.5 或后续兼容预发行版。在官方 Releases 页面打开对应版本，复制其发行说明中的完整安装命令（含固定版本号及 SHA256）；不要执行未经核实的远端脚本。
 
 连接 Radxa E20C：
 

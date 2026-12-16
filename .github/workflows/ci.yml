@@ -69,6 +69,8 @@ jobs:
             scripts/macos/diagnose-router.sh \
             scripts/macos/install-mywrt.sh \
             scripts/macos/uninstall-mywrt.sh
+      - name: Test standard theme landing and compatibility routing
+        run: node scripts/tests/test-theme-entry.cjs
       - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '

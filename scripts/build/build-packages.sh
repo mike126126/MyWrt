@@ -7,9 +7,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SDK_DIR="${OPENWRT_SDK_DIR:-/home/antigravity/sdk/openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64}"
 OUT_DIR="${MYWRT_OUT_DIR:-${REPO_ROOT}/dist/packages}"
 
-MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.4}"
+MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.5}"
 MYWRT_PKG_VERSION="${MYWRT_PKG_VERSION:-0.1.0_alpha1}"
-MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-4}"
+MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-5}"
 MYWRT_CHANNEL="${MYWRT_CHANNEL:-development}"
 if [ ! -d "${SDK_DIR}" ] || [ ! -f "${SDK_DIR}/rules.mk" ]; then
   echo "ERROR: OpenWrt SDK not found at ${SDK_DIR}" >&2
@@ -80,15 +80,26 @@ for fname in "${CORE_FILE}" "${UI_FILE}"; do
     esac
   done <<< "${files}"
 done
-python3 - "${REPO_ROOT}" "${OUT_DIR}" <<'PY'
+python3 - "${REPO_ROOT}" "${OUT_DIR}" "${MYWRT_SEMVER}" "${CORE_FILE}" "${UI_FILE}" <<'PY'
 from pathlib import Path
-import sys
-root, out = map(Path, sys.argv[1:])
+import sys, hashlib, json, subprocess
+root, out = map(Path, sys.argv[1:3])
+version, core, ui = sys.argv[3:]
+tag = "v" + version
+base = "https://github.com/mike126126/MyWrt/releases/download/" + tag
+assets = []
+for name in (core, ui):
+    data = (out / name).read_bytes()
+    assets.append({"name":name, "size":len(data), "digest":"sha256:"+hashlib.sha256(data).hexdigest(), "state":"uploaded", "browser_download_url":base+"/"+name})
+release = {"tag_name":tag,"draft":False,"prerelease":"-" in version,"target_commitish":subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip(),"body":"Pinned first-install release","assets":assets}
 template = (root / "install.sh").read_text()
 updater = (root / "backend/bin/mywrt-updater").read_text()
 marker = "\t# @MYWRT_EMBEDDED_UPDATER@\n\treturn 1"
 assert template.count(marker) == 1
 assert "\nMYWRT_UPDATER_PAYLOAD\n" not in updater
+release_marker = "\t# @MYWRT_EMBEDDED_RELEASE@\n\treturn 1"
+assert template.count(release_marker) == 1
+template = template.replace(release_marker, "cat <<'MYWRT_RELEASE_PAYLOAD'\n" + json.dumps(release,separators=(",",":")) + "\nMYWRT_RELEASE_PAYLOAD")
 (out / "install.sh").write_text(template.replace(marker, "cat <<'MYWRT_UPDATER_PAYLOAD'\n" + updater.rstrip("\n") + "\nMYWRT_UPDATER_PAYLOAD"))
 PY
 sh -n "${OUT_DIR}/install.sh"

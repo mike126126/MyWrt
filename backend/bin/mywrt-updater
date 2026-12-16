@@ -41,6 +41,8 @@ TASKS_DIR="${MYWRT_RUN}/tasks"
 
 RELEASE_API="https://api.github.com/repos/mike126126/MyWrt/releases"
 RELEASE_DOWNLOAD="https://github.com/mike126126/MyWrt/releases/download"
+RELEASE_CATALOG="https://cdn.jsdelivr.net/gh/mike126126/MyWrt@release-metadata/releases.json"
+RELEASE_CATALOG_FALLBACK="https://fastly.jsdelivr.net/gh/mike126126/MyWrt@release-metadata/releases.json"
 
 umask 077
 mkdir -p "${STATE_DIR}" "${BACKUP_DIR}" "${TASKS_DIR}"
@@ -233,6 +235,7 @@ check_cancelled() {
 fetch_url() {
 	url="$1"
 	dest="$2"
+	fetch_timeout="${3:-25}"
 	case "${url}" in
 		file://*)
 			[ -n "${MYWRT_APK_ROOT}" ] || return 1
@@ -248,20 +251,21 @@ fetch_url() {
 	esac
 
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 -o "${dest}" "${url}"
+		curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 6 --max-time "${fetch_timeout}" -o "${dest}" "${url}"
 		return $?
 	elif command -v uclient-fetch >/dev/null 2>&1; then
-		uclient-fetch -q -T 30 -O "${dest}" "${url}"
+		uclient-fetch -q -T "${fetch_timeout}" -O "${dest}" "${url}"
 		return $?
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q --timeout=30 --tries=2 -O "${dest}" "${url}"
+		wget -q -T "${fetch_timeout}" -O "${dest}" "${url}"
 		return $?
 	else
 		return 1
 	fi
 }
 
-# Release metadata is always from the official API. Mirrors only supply bytes.
+# Metadata comes from the official API or the repository's published static catalog.
+# APK download mirrors never supply trusted digests.
 valid_version() {
 	printf '%s\n' "$1" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+(-test\.[0-9]+)?)?$'
 }
@@ -307,7 +311,9 @@ normalize_release() {
 	nr_apk="${nr_base}-r${nr_rel}"
 	nr_core="mywrt-core-${nr_apk}.apk"; nr_ui="luci-theme-mywrt-${nr_apk}.apk"
 	# Older signed test releases do not contain the new self-contained installer.
-	asset_fields "${nr_file}" install.sh || return 1
+	if [ "${4:-online}" != bootstrap ]; then
+		asset_fields "${nr_file}" install.sh || return 1
+	fi
 	asset_fields "${nr_file}" "${nr_core}" || return 1
 	nr_core_sha="${af_digest}"; nr_core_size="${af_size}"; nr_core_url="${af_url}"
 	asset_fields "${nr_file}" "${nr_ui}" || return 1
@@ -336,31 +342,49 @@ normalize_release() {
 }
 EOF
 }
-resolve_release() {
-	rr_channel="$1"; rr_version="$2"; rr_dir="$3"
-	case "${rr_channel}" in stable|beta|development) ;; *) return 1 ;; esac
-	if [ -n "${rr_version}" ]; then
-		valid_version "${rr_version}" || return 1
-		rr_tag="v${rr_version#v}"
-		fetch_url "${RELEASE_API}/tags/${rr_tag}" "${rr_dir}/release.json" || return 1
-		[ "$(json_get_str "${rr_dir}/release.json" tag_name)" = "${rr_tag}" ] || return 1
-		normalize_release "${rr_dir}/release.json" "${rr_channel}" "${rr_dir}/manifest.json"
-		return $?
-	fi
-	fetch_url "${RELEASE_API}?per_page=100" "${rr_dir}/releases.json" || return 1
-	rr_best=""; rr_i=0
-	for rr_tag in $(jsonfilter -i "${rr_dir}/releases.json" -e '@[*].tag_name'); do
-		jsonfilter -i "${rr_dir}/releases.json" -e "@[${rr_i}]" > "${rr_dir}/candidate.json" || return 1
+scan_release_catalog() {
+	rr_catalog="$1"; rr_best=""; rr_i=0
+	for rr_item_tag in $(jsonfilter -i "${rr_catalog}" -e '@[*].tag_name'); do
+		jsonfilter -i "${rr_catalog}" -e "@[${rr_i}]" > "${rr_dir}/candidate.json" || return 1
 		rr_i=$((rr_i + 1))
-		[ "$(json_get_str "${rr_dir}/candidate.json" tag_name)" = "${rr_tag}" ] || return 1
+		[ "$(json_get_str "${rr_dir}/candidate.json" tag_name)" = "${rr_item_tag}" ] || return 1
+		[ -z "${rr_tag}" ] || [ "${rr_item_tag}" = "${rr_tag}" ] || continue
 		if normalize_release "${rr_dir}/candidate.json" "${rr_channel}" "${rr_dir}/candidate-normalized.json"; then
-			if [ -z "${rr_best}" ] || [ "$(semver_cmp "${rr_tag}" "${rr_best}")" = 1 ]; then
-				rr_best="${rr_tag}"
+			if [ -z "${rr_best}" ] || [ "$(semver_cmp "${rr_item_tag}" "${rr_best}")" = 1 ]; then
+				rr_best="${rr_item_tag}"
 				mv "${rr_dir}/candidate-normalized.json" "${rr_dir}/manifest.json"
 			fi
 		fi
 	done
 	[ -n "${rr_best}" ]
+}
+resolve_release() {
+	rr_channel="$1"; rr_version="$2"; rr_dir="$3"; rr_tag=""
+	case "${rr_channel}" in stable|beta|development) ;; *) return 1 ;; esac
+	if [ -n "${rr_version}" ]; then
+		valid_version "${rr_version}" || return 1
+		rr_tag="v${rr_version#v}"
+		if fetch_url "${RELEASE_API}/tags/${rr_tag}" "${rr_dir}/release.json" 10 &&
+		   [ "$(json_get_str "${rr_dir}/release.json" tag_name)" = "${rr_tag}" ] &&
+		   normalize_release "${rr_dir}/release.json" "${rr_channel}" "${rr_dir}/manifest.json"; then
+			return 0
+		fi
+	else
+		if fetch_url "${RELEASE_API}?per_page=100" "${rr_dir}/releases.json" 10 &&
+		   scan_release_catalog "${rr_dir}/releases.json"; then
+			return 0
+		fi
+	fi
+	# Same project-owned release catalog via independent HTTPS CDN hosts.
+	# Do not trust metadata supplied by APK download mirrors.
+	for rr_catalog_url in "${RELEASE_CATALOG}" "${RELEASE_CATALOG_FALLBACK}"; do
+		rm -f "${rr_dir}/releases.json"
+		if fetch_url "${rr_catalog_url}" "${rr_dir}/releases.json" 12 &&
+		   scan_release_catalog "${rr_dir}/releases.json"; then
+			return 0
+		fi
+	done
+	return 1
 }
 check_asset() {
 	[ -f "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" = "$3" ] &&
@@ -591,7 +615,7 @@ cmd_check() {
 	trap 'rm -rf "${tmp}"' EXIT
 
 	if ! resolve_release "${req_channel}" "${req_version}" "${tmp}"; then
-		printf '{"ok":false,"error":"无法从 GitHub 获取完整兼容发行版，请检查网络或发布状态"}\n'
+		printf '{"ok":false,"error":"官方发行版与加速版本目录均不可用，请检查网络或发布状态"}\n'
 		return 1
 	fi
 
@@ -724,12 +748,28 @@ run_update_tx() {
 
 	cur_ver="$(json_get_str "${CURRENT_JSON}" "version")"
 	[ -z "${cur_ver}" ] && cur_ver="0.0.0"
+	if ! apk_cmd info -e mywrt-core >/dev/null 2>&1 && ! apk_cmd info -e luci-theme-mywrt >/dev/null 2>&1; then
+		cur_ver="0.0.0"
+	fi
 
-	write_task_state "${tdir}" "checking" 10 "正在查询 GitHub 官方发行版" "" "${req_version}"
+	write_task_state "${tdir}" "checking" 10 "正在检查发行版信息" "" "${req_version}"
 	task_log "${tdir}" "Task ${task_id} started: channel=${req_channel} version=${req_version:-latest} source=${req_source}"
 
-	if ! resolve_release "${req_channel}" "${req_version}" "${work}"; then
-		write_task_state "${tdir}" "failed" 20 "检查更新失败" "GitHub 无完整兼容发行版或网络异常" ""
+	if [ -n "${MYWRT_BOOTSTRAP_RELEASE:-}" ]; then
+		# Only the externally checksum-verified installer supplies this local file.
+		# Never use it to upgrade an existing installation or accept an unpinned version.
+		if [ "${cur_ver}" != 0.0.0 ] ||
+		   apk_cmd info -e mywrt-core >/dev/null 2>&1 ||
+		   apk_cmd info -e luci-theme-mywrt >/dev/null 2>&1 ||
+		   [ -z "${req_version}" ] ||
+		   [ "$(json_get_str "${MYWRT_BOOTSTRAP_RELEASE}" tag_name)" != "v${req_version#v}" ] ||
+		   ! normalize_release "${MYWRT_BOOTSTRAP_RELEASE}" "${req_channel}" "${work}/manifest.json" bootstrap; then
+			write_task_state "${tdir}" "failed" 20 "安装版本校验失败" "内置安装清单与指定版本不匹配" ""
+			return 1
+		fi
+		task_log "${tdir}" "Using pinned installer APK digests; no online metadata required."
+	elif ! resolve_release "${req_channel}" "${req_version}" "${work}"; then
+		write_task_state "${tdir}" "failed" 20 "检查更新失败" "官方发行版与加速版本目录均不可用" ""
 		return 1
 	fi
 
@@ -831,6 +871,9 @@ run_update_tx() {
 		cp "${MYWRT_ETC}/backup/current"/*.apk "${MYWRT_ETC}/backup/current/SHA256SUMS" "${BACKUP_DIR}/"
 		cp "${CURRENT_JSON}" "${BACKUP_DIR}/current.json"
 		task_log "${tdir}" "Promoted current verified APKs (${cur_ver}) into ${BACKUP_DIR}."
+	else
+		# A clean reinstall must not roll back to stale packages from a prior uninstall.
+		rm -f "${BACKUP_DIR}"/*.apk "${BACKUP_DIR}/current.json" "${BACKUP_DIR}/SHA256SUMS"
 	fi
 
 	# Installing phase

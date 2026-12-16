@@ -45,10 +45,15 @@ write_updater() {
 	# @MYWRT_EMBEDDED_UPDATER@
 	return 1
 }
+write_bootstrap_release() {
+	# @MYWRT_EMBEDDED_RELEASE@
+	return 1
+}
+write_bootstrap_release > "${work}/release.json" || fail 'Missing pinned package metadata; use a published installer.'
 write_updater > "${work}/mywrt-updater" || fail 'Use the published, verified self-contained install.sh asset.'
 chmod 700 "${work}/mywrt-updater"
 "${work}/mywrt-updater" preferences --channel "${CHANNEL}" --source "${SOURCE}" >/dev/null
-if ! "${work}/mywrt-updater" run-sync "${CHANNEL}" "${VERSION}" "${SOURCE}" 0; then
+if ! MYWRT_BOOTSTRAP_RELEASE="${work}/release.json" "${work}/mywrt-updater" run-sync "${CHANNEL}" "${VERSION}" "${SOURCE}" 0; then
 	"${work}/mywrt-updater" progress || true
 	"${work}/mywrt-updater" logs || true
 	fail 'Installation failed. Check recovery state; no network settings changed.'

@@ -19,7 +19,7 @@ MyWrt 是按 LuCI 标准主题机制安装、注册、选择、切换和卸载�
 ## 3. 技术架构与轻量化约束
 - 前端：Vue 3 + TypeScript + Vite + Vue Router + Pinia + 轻量 SVG 图表 + 原生 Service Worker / Manifest。
 - 路由器端：复用 uHTTPd + ubus + rpcd + UCI + ucode（必要时最小 Shell），零额外常驻进程。
-- **未经用户授权，禁止在路由器端引入**：Docker、Node.js、独立 Go/Python/Java 后端、MySQL/PostgreSQL、Nginx、外部 CDN 资源。
+- **未经用户授权，禁止在路由器端引入**：Docker、Node.js、独立 Go/Python/Java 后端、MySQL/PostgreSQL、Nginx、外部 CDN 前端运行时资源。
 - 前端构建依赖仅存在于开发与 CI 环境，严禁打包进路由器运行时。
 
 ## 4. 目录与模块职责
@@ -55,7 +55,7 @@ MyWrt 是按 LuCI 标准主题机制安装、注册、选择、切换和卸载�
 
 ## 9. 在线升级与版本回滚原则
 - 严格区分三类升级：PWA 静态资源静默更新、MyWrt 软件包在线升级、OpenWrt 系统固件升级（相互独立）。
-- MyWrt 软件包升级直接使用固定官方 GitHub 仓库的 Releases API、HTTPS 和强制 SHA256/文件大小校验，镜像仅提供文件字节；不自建签名密钥、Secrets 或渠道索引。只对经校验的本地 MyWrt APK 使用事务级 --allow-untrusted，禁止改变全局信任策略或跳过依赖检查。保留安装预演、回退和运行验证；首次安装器须固定版本并校验摘要。信任边界是官方 GitHub 仓库，不等同独立代码签名。
+- MyWrt 软件包升级使用固定官方 GitHub Releases API、HTTPS 和强制 SHA256/文件大小校验；无代理时可通过项目自动发布的静态版本目录 CDN 查询，APK 加速镜像仅提供文件字节。首次安装器内置固定版本的 APK 摘要，无需访问 API。不得自建签名密钥、Secrets 或人工维护渠道索引。只对经校验的本地 MyWrt APK 使用事务级 --allow-untrusted，禁止改变全局信任策略或跳过依赖检查。保留安装预演、回退和运行验证；首次安装器须固定版本并校验摘要。信任边界是官方 GitHub 仓库及版本目录 CDN 的 HTTPS，不等同独立代码签名；必须验证无代理网络，不保证任一镜像持续可用。
 
 ## 10. Git 分支、协作与提交流程
 - `main`：验收通过的稳定版本；`develop`：日常集成开发分支；`feature/*` / `fix/*`：特性与修复分支。
