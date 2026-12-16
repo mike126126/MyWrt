@@ -22,11 +22,31 @@ const MIME: Record<string, string> = {
   '.png': 'image/png',
 }
 
-function startStaticServer(routes: Record<string, string>): Promise<{ server: Server; url: string }> {
+let mywrtSelected = true
+
+function startStaticServer(routes: Record<string, string>, production = false): Promise<{ server: Server; url: string }> {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1')
       const pathname = reqUrl.pathname
+      if (pathname === '/' || (production && pathname === '/mywrt-sw.js')) {
+        if (pathname === '/' && production && !mywrtSelected) {
+          res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
+          res.end('<html><body>Other theme</body></html>')
+          return
+        }
+        const dir = production ? prodDistDir : mockDistDir
+        res.writeHead(200, pathname === '/'
+          ? { 'Content-Type': 'text/html; charset=utf-8', 'X-MyWrt-Shell': '1', 'Cache-Control': 'no-store' }
+          : { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' })
+        res.end(readFileSync(join(dir, pathname === '/' ? 'index.html' : 'sw.js')))
+        return
+      }
+      if (pathname === '/ubus' || pathname.startsWith('/cgi-bin/luci')) {
+        res.writeHead(200, { 'Content-Type': 'text/plain' })
+        res.end('native endpoint')
+        return
+      }
       for (const [prefix, dir] of Object.entries(routes)) {
         if (pathname.startsWith(prefix)) {
           let rel = pathname.slice(prefix.length)
@@ -76,11 +96,11 @@ test.beforeAll(async () => {
   mkdirSync(reportDir, { recursive: true })
   const m = await startStaticServer({
     '/proto/': protoDir,
-    '/mywrt/': mockDistDir,
+    '/luci-static/mywrt/': mockDistDir,
   })
   const p = await startStaticServer({
-    '/mywrt/': prodDistDir,
-  })
+    '/luci-static/mywrt/': prodDistDir,
+  }, true)
   mockServer = m.server
   prodServer = p.server
   mockUrl = m.url
@@ -149,7 +169,7 @@ test('Visual comparison across all 5 primary pages (desktop 1440x900 & mobile 39
       const protoFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar', 'header .brand svg, header .mywrt-brand-logo'])
 
       // 2. Formal app screenshot
-      await page.goto(`${mockUrl}/mywrt/#${tab.route}`, { waitUntil: 'networkidle' })
+      await page.goto(`${mockUrl}/#${tab.route}`, { waitUntil: 'networkidle' })
       await page.waitForSelector(`main h1:has-text("${tab.heading}")`)
       const appHeader = await page.locator('header').screenshot({ mask: [page.locator('header .mywrt-brand-logo')], maskColor: '#e5e7eb' })
       const mark = page.locator('header .mywrt-brand-logo')
@@ -194,7 +214,7 @@ test('Core modal visual & structural parity ("全部功能" search modal & "设�
   await page.click('.finder')
   const protoSearch = await page.screenshot({ fullPage: false })
 
-  await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
+  await page.goto(`${mockUrl}/#/overview`, { waitUntil: 'networkidle' })
   await page.waitForSelector('main h1:has-text("网络概览")')
   await page.click('.finder')
   await page.waitForSelector('[role="dialog"]')
@@ -214,7 +234,7 @@ test('Core modal visual & structural parity ("全部功能" search modal & "设�
 
   // Close & open System -> Device Info modal
   await page.keyboard.press('Escape')
-  await page.goto(`${mockUrl}/mywrt/#/system`, { waitUntil: 'networkidle' })
+  await page.goto(`${mockUrl}/#/system`, { waitUntil: 'networkidle' })
   await page.click('button:has-text("设备信息")')
   await page.waitForSelector('[role="dialog"]')
   expect(await page.locator('[role="dialog"]').textContent()).toContain('Radxa E20C')
@@ -242,7 +262,7 @@ test('Zero horizontal overflow across all 7 target resolutions', async ({ page }
   ]
   for (const vp of viewports) {
     await page.setViewportSize(vp)
-    await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
+    await page.goto(`${mockUrl}/#/overview`, { waitUntil: 'networkidle' })
     await page.waitForSelector('main h1:has-text("网络概览")')
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -253,7 +273,7 @@ test('Zero horizontal overflow across all 7 target resolutions', async ({ page }
 
 test('Mobile swipe gesture switches tabs with preview pane and wrap-around (390x844)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
+  await page.goto(`${mockUrl}/#/overview`, { waitUntil: 'networkidle' })
   await page.waitForSelector('main h1:has-text("网络概览")')
 
   await page.mouse.move(320, 110)
@@ -282,20 +302,24 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
   context,
   page,
 }) => {
-  await page.goto(`${prodUrl}/mywrt/`, { waitUntil: 'networkidle' })
+  await page.goto(`${prodUrl}/`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=登录路由器')
 
-  const manifestResp = await page.request.get(`${prodUrl}/mywrt/manifest.json`)
+  const manifestResp = await page.request.get(`${prodUrl}/luci-static/mywrt/manifest.json`)
   expect(manifestResp.ok()).toBe(true)
   const manifest = await manifestResp.json()
   expect(manifest.name).toBe('MyWrt')
   expect(manifest.display).toBe('standalone')
+  expect(manifest.id).toBe('/')
+  expect(manifest.start_url).toBe('/')
+  expect(manifest.scope).toBe('/')
+  expect(new URL(page.url()).pathname).toBe('/')
   const loginMark = page.locator('.login-card .mywrt-brand-logo')
   await expect(loginMark).toBeVisible()
   expect(await loginMark.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === el.naturalHeight && el.naturalWidth > 0)).toBe(true)
   expect(manifest.icons.some((i: { src: string; sizes: string; purpose: string }) => i.sizes === '512x512' && i.purpose === 'maskable')).toBe(true)
   for (const icon of manifest.icons) {
-    const result = await page.request.get(new URL(icon.src, `${prodUrl}/mywrt/manifest.json`).href)
+    const result = await page.request.get(new URL(icon.src, `${prodUrl}/luci-static/mywrt/manifest.json`).href)
     expect(result.ok()).toBe(true)
   }
 
@@ -303,7 +327,7 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
     const reg = await navigator.serviceWorker.ready
     return reg.scope
   })
-  expect(swScope).toBe(`${prodUrl}/mywrt/`)
+  expect(swScope).toBe(`${prodUrl}/`)
 
   const cachedUrls = await page.evaluate(async () => {
     const names = await caches.keys()
@@ -315,11 +339,32 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
     }
     return all
   })
-  expect(cachedUrls.some((u) => u.endsWith('/mywrt/index.html') || u.endsWith('/mywrt/'))).toBe(true)
+  expect(cachedUrls.some((u) => u.endsWith('/luci-static/mywrt/index.html'))).toBe(true)
+  expect(cachedUrls.every((u) => new URL(u).pathname.startsWith('/luci-static/mywrt/'))).toBe(true)
   expect(cachedUrls.some((u) => u.includes('/ubus'))).toBe(false)
 
+  expect(await page.evaluate(async () => (await fetch('/ubus')).text())).toBe('native endpoint')
+  expect(await page.evaluate(async () => (await fetch('/cgi-bin/luci/admin/system/system')).text())).toBe('native endpoint')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('text=登录路由器')
   await context.setOffline(false)
+})
+
+test('Root worker yields to another theme and does not intercept native navigation', async ({ page }) => {
+  mywrtSelected = true
+  try {
+    await page.goto(prodUrl + '/', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    await page.goto(prodUrl + '/cgi-bin/luci/admin/system/system')
+    await expect(page.locator('body')).toHaveText('native endpoint')
+    mywrtSelected = false
+    await page.goto(prodUrl + '/')
+    await expect(page.locator('body')).toHaveText('Other theme')
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0)
+    expect(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('mywrt-static-')).length)).toBe(0)
+  } finally {
+    mywrtSelected = true
+  }
 })

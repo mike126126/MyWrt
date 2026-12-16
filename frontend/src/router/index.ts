@@ -21,7 +21,7 @@ export const routes: RouteRecordRaw[] = [
  */
 export function createAppRouter() {
   return createRouter({
-    history: createWebHashHistory(),
+    history: createWebHashHistory('/'),
     routes,
     scrollBehavior() {
       return { top: 0 }

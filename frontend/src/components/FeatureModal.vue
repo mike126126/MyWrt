@@ -120,8 +120,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <a class="link" href="/cgi-bin/luci/admin/system/system" rel="noopener">打开系统主题设置</a>
         </div>
         <div class="row between line">
-          <small>原生 LuCI 应急入口</small>
-          <a class="link" href="/cgi-bin/luci/admin/status/overview?mywrt-native=1" rel="noopener">兼容管理界面</a>
+          <small>系统兼容功能</small>
+          <a class="link" href="/cgi-bin/luci/admin/status/overview" rel="noopener">更多管理功能</a>
         </div>
         <button class="primary" @click="handleLogout">退出登录</button>
       </template>

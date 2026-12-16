@@ -60,7 +60,7 @@ async function onSubmit(): Promise<void> {
 
       <div class="login-footer">
         <span>MyWrt v{{ appVersion }}</span>
-        <a class="link" href="/cgi-bin/luci" rel="noopener">原生 LuCI 入口</a>
+        <a class="link" href="/cgi-bin/luci" rel="noopener">系统兼容管理</a>
       </div>
     </section>
   </div>

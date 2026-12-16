@@ -1,12 +1,5 @@
-/* MyWrt Service Worker — generated at build time from src/pwa/sw-template.js.
- *
- * Security rules (docs/PWA.md, docs/SECURITY.md):
- *  - Only the explicit PRECACHE allow-list of static build files is ever stored.
- *  - Requests outside the registration scope (e.g. /ubus, /cgi-bin/luci) are never intercepted.
- *  - Non-GET requests and any response not in the allow-list are passed through untouched
- *    and never written to Cache Storage. Session tokens therefore never reach the cache.
- *  - A new version is installed in the background and only activated when the page asks
- *    for it (SKIP_WAITING), so open forms are never interrupted by a forced reload.
+/* MyWrt root-scope worker. The scope is not a cache allow-list.
+ * Never cache dynamic root/LuCI/RPC/auth responses or intercept their non-GET requests.
  */
 /* eslint-disable no-restricted-globals */
 const PRECACHE = __MYWRT_PRECACHE__
@@ -14,39 +7,34 @@ const CACHE_VERSION = __MYWRT_CACHE_VERSION__
 const APP_VERSION = __MYWRT_APP_VERSION__
 const CACHE_PREFIX = 'mywrt-static-'
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION
-
-const scopeUrl = new URL(self.registration.scope)
-const precacheUrls = new Set(PRECACHE.map((p) => new URL(p, scopeUrl).href))
-const shellUrl = new URL('./index.html', scopeUrl).href
-const offlineUrl = new URL('./offline.html', scopeUrl).href
+const origin = self.location.origin
+const precacheUrls = new Set(PRECACHE.map((p) => new URL(p, origin).href))
+const shellUrl = new URL('/luci-static/mywrt/index.html', origin).href
+const offlineUrl = new URL('/luci-static/mywrt/offline.html', origin).href
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME)
-      // Fetch every file fresh; if any single file fails the install fails and the
-      // currently active version keeps serving (no partial/broken update).
-      await Promise.all(
-        [...precacheUrls].map(async (url) => {
-          const res = await fetch(new Request(url, { cache: 'reload', credentials: 'same-origin' }))
-          if (!res.ok || res.type !== 'basic') throw new Error('precache failed: ' + url + ' ' + res.status)
-          await cache.put(url, res)
-        }),
-      )
-    })(),
-  )
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME)
+    try {
+      await Promise.all([...precacheUrls].map(async (url) => {
+        const res = await fetch(new Request(url, { cache: 'reload', credentials: 'omit', redirect: 'error' }))
+        if (!res.ok || res.type !== 'basic' || res.url !== url)
+          throw new Error('precache failed: ' + url)
+        await cache.put(url, res)
+      }))
+    } catch (e) {
+      await caches.delete(CACHE_NAME)
+      throw e
+    }
+  })())
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys()
-      await Promise.all(
-        keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)),
-      )
-      await self.clients.claim()
-    })(),
-  )
+  event.waitUntil((async () => {
+    const keys = await caches.keys()
+    await Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)))
+    await self.clients.claim()
+  })())
 })
 
 self.addEventListener('message', (event) => {
@@ -56,40 +44,42 @@ self.addEventListener('message', (event) => {
     event.ports[0].postMessage({ version: APP_VERSION, cache: CACHE_VERSION })
 })
 
-function inScope(url) {
-  return url.origin === scopeUrl.origin && url.pathname.startsWith(scopeUrl.pathname)
+async function rootNavigation(req) {
+  // Verify current UCI theme on every online root navigation. A stale worker must
+  // never replace another theme's homepage. Only immutable shell/assets are cached.
+  let response
+  try {
+    response = await fetch(req, { cache: 'no-store' })
+  } catch {
+    const cache = await caches.open(CACHE_NAME)
+    return (await cache.match(shellUrl)) || (await cache.match(offlineUrl)) || Response.error()
+  }
+  if (response.ok && response.headers.get('X-MyWrt-Shell') === '1') {
+    const cache = await caches.open(CACHE_NAME)
+    return (await cache.match(shellUrl)) || response
+  }
+  // A successful non-MyWrt root or a redirect means the router changed theme.
+  // Return it untouched; do not unregister on a transient server error.
+  if (response.ok || response.type === 'opaqueredirect' || response.redirected) {
+    await self.registration.unregister()
+    const keys = await caches.keys()
+    await Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX)).map((k) => caches.delete(k)))
+  }
+  return response
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
   const url = new URL(req.url)
-  if (!inScope(url)) return
-
+  if (url.origin !== origin) return
   if (req.mode === 'navigate') {
-    // Local-first App Shell: show the cached shell immediately, data loads separately.
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(CACHE_NAME)
-        const cached = (await cache.match(shellUrl)) || (await cache.match(new URL('./', scopeUrl).href))
-        if (cached) return cached
-        try {
-          return await fetch(req)
-        } catch {
-          return (await cache.match(offlineUrl)) || Response.error()
-        }
-      })(),
-    )
+    if (url.pathname === '/') event.respondWith(rootNavigation(req))
     return
   }
-
-  if (url.search) return // pass-through, never stored
-  const key = url.origin + url.pathname
-  if (!precacheUrls.has(key)) return // pass-through, never stored
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME)
-      return (await cache.match(key)) || fetch(req)
-    })(),
-  )
+  if (url.search || !precacheUrls.has(url.href)) return
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME)
+    return (await cache.match(url.href)) || fetch(req)
+  })())
 })

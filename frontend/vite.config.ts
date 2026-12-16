@@ -17,8 +17,8 @@ function gitRevision(): string {
   }
 }
 
-// Router deployment path. uHTTPd serves /www, the package installs into /www/mywrt.
-const BASE = '/mywrt/'
+// Assets live in the standard theme namespace; the app itself starts at /.
+const BASE = '/luci-static/mywrt/'
 const buildVersion = process.env.MYWRT_SEMVER || pkg.version
 
 export default defineConfig(({ mode }) => {

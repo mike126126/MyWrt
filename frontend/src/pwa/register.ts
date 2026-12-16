@@ -24,7 +24,7 @@ let isReloading = false
 
 async function fetchRouterStaticVersion(): Promise<string | null> {
   try {
-    const res = await fetch('./version.json', { cache: 'no-store', credentials: 'same-origin' })
+    const res = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store', credentials: 'same-origin' })
     if (!res.ok) return null
     const data = (await res.json()) as { version?: string }
     return typeof data.version === 'string' ? data.version : null
@@ -72,11 +72,23 @@ export function initPwa(): void {
   if (!pwaState.supported) return
   if (import.meta.env.DEV) return
 
-  const swUrl = new URL('./sw.js', window.location.href).pathname
-  const scope = new URL('./', window.location.href).pathname
+  if (window.location.pathname !== '/') return
+  const swUrl = '/mywrt-sw.js'
+  const scope = '/'
 
-  navigator.serviceWorker
-    .register(swUrl, { scope, updateViaCache: 'none' })
+  // Avoid replacing an unrelated root worker; remove only the known MyWrt legacy registration.
+  navigator.serviceWorker.getRegistrations()
+    .then(async (registrations) => {
+      for (const reg of registrations) {
+        const path = new URL(reg.scope).pathname
+        const worker = reg.active || reg.waiting || reg.installing
+        if (!worker) continue
+        const script = new URL(worker.scriptURL).pathname
+        if (path === '/mywrt/' && script === '/mywrt/sw.js') await reg.unregister()
+        if (path === '/' && script !== swUrl) throw new Error('Another app owns the root service worker')
+      }
+      return navigator.serviceWorker.register(swUrl, { scope, updateViaCache: 'none' })
+    })
     .then((reg) => {
       swRegistration = reg
       pwaState.registered = true

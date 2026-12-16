@@ -10,16 +10,16 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="MyWrt" />
-    <link rel="manifest" href="./manifest.json" />
-    <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
-    <link rel="icon" type="image/svg+xml" href="./icons/logo.svg" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png" />
+    <link rel="manifest" href="%BASE_URL%manifest.json" />
+    <link rel="icon" type="image/png" sizes="16x16" href="%BASE_URL%icons/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/logo.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon-180.png" />
     <title>MyWrt · 路由管理</title>
   </head>
   <body>
     <div id="app"></div>
-    <noscript>MyWrt 需要启用 JavaScript。原生 LuCI 管理入口：/cgi-bin/luci</noscript>
+    <noscript>MyWrt 需要启用 JavaScript。</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
