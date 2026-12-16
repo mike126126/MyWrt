@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Plugin } from 'vite'
 
@@ -38,49 +38,40 @@ function listPublic(dir: string): string[] {
  * RPC endpoints are never cached (see docs/PWA.md).
  */
 export function mywrtPwa(opts: Options): Plugin {
-  let publicDir = ''
   let root = ''
   return {
     name: 'mywrt-pwa',
     apply: 'build',
     configResolved(cfg) {
-      publicDir = cfg.publicDir
       root = cfg.root
     },
-    generateBundle(_out, bundle) {
+    // Vite writes index.html late in the HTML plugin. Read the final output,
+    // rather than assuming that generateBundle already contains the shell.
+    writeBundle(output) {
       if (!opts.enabled) return
-      const files = new Map<string, string | Uint8Array>()
-      for (const [name, chunk] of Object.entries(bundle)) {
-        files.set(name, chunk.type === 'chunk' ? chunk.code : chunk.source)
-      }
-      for (const name of listPublic(publicDir)) {
-        if (!files.has(name)) files.set(name, readFileSync(join(publicDir, name)))
-      }
-      const precache = [...files.keys()].filter((f) => !EXCLUDE.some((re) => re.test(f))).sort()
+      if (!output.dir) throw new Error('PWA requires a directory build')
+      const out = output.dir
+      const precache = listPublic(out).filter((f) => !EXCLUDE.some((re) => re.test(f))).sort()
+      if (!precache.includes('index.html')) throw new Error('Missing static App Shell')
       const hash = createHash('sha256')
       for (const f of precache) {
         hash.update(f)
-        hash.update(files.get(f) ?? '')
+        hash.update(readFileSync(join(out, f)))
       }
       const template = readFileSync(join(root, 'src/pwa/sw-template.js'), 'utf8')
       hash.update(template)
       const cacheVersion = hash.digest('hex').slice(0, 16)
-      if (!precache.includes('index.html')) throw new Error('Missing static App Shell')
       const urls = precache.map((f) => opts.base + f)
       const sw = template
         .replace('__MYWRT_PRECACHE__', JSON.stringify(urls))
         .replace('__MYWRT_CACHE_VERSION__', JSON.stringify(cacheVersion))
         .replace('__MYWRT_APP_VERSION__', JSON.stringify(opts.version))
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw })
-      this.emitFile({
-        type: 'asset',
-        fileName: 'version.json',
-        source: JSON.stringify(
-          { name: 'MyWrt', version: opts.version, cache: cacheVersion, files: precache.length },
-          null,
-          2,
-        ),
-      })
+      writeFileSync(join(out, 'sw.js'), sw)
+      writeFileSync(join(out, 'version.json'), JSON.stringify(
+        { name: 'MyWrt', version: opts.version, cache: cacheVersion, files: precache.length },
+        null,
+        2,
+      ))
     },
   }
 }
