@@ -24,7 +24,7 @@ const firmwareText = computed(() => {
   return `${data.overview.distro} ${data.overview.version}`
 })
 const wirelessSubtitle = computed(() => {
-  if (!data.network) return '读取中'
+  if (!data.network) return '状态暂不可用'
   if (!data.network.wireless.supported) return '当前设备无 Wi-Fi 硬件'
   const first = data.network.wireless.radios[0]
   return first?.ssid || '已配置无线射频'
@@ -71,7 +71,7 @@ const wirelessSubtitle = computed(() => {
     <article v-if="data.panelVisibility.onlineDevices">
       <div class="row between">
         <h2>
-          在线设备　<small>{{ data.onlineDevices.length }} 台</small>
+          在线设备　<small>{{ data.lastUpdatedAt ? data.onlineDevices.length : '--' }} 台</small>
         </h2>
         <button class="link" @click="router.push('/devices')">查看全部</button>
       </div>
@@ -86,7 +86,7 @@ const wirelessSubtitle = computed(() => {
           <span>在线</span>
           <AppIcon :index="6" />
         </button>
-        <p v-if="topDevices.length === 0" class="sub">暂无已识别的在线终端</p>
+        <p v-if="topDevices.length === 0" class="sub">{{ data.lastUpdatedAt ? '暂无已识别的在线终端' : '设备数据尚不可用' }}</p>
       </div>
     </article>
 

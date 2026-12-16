@@ -152,10 +152,10 @@ function onPointerLeave(): void {
         stroke="#ffffff38"
         stroke-dasharray="4 5"
       />
-      <path :d="`${rxPath} V130 H0 Z`" fill="url(#mywrt-rx-grad)" />
-      <path :d="rxPath" fill="none" stroke="white" stroke-width="2.6" vector-effect="non-scaling-stroke" />
-      <path :d="`${txPath} V130 H0 Z`" fill="url(#mywrt-tx-grad)" />
-      <path :d="txPath" fill="none" stroke="#65f7ea" stroke-width="2.6" vector-effect="non-scaling-stroke" />
+      <path v-if="period === 0 && history.length > 0" :d="`${rxPath} V130 H0 Z`" fill="url(#mywrt-rx-grad)" />
+      <path v-if="period === 0 && history.length > 0" :d="rxPath" fill="none" stroke="white" stroke-width="2.6" vector-effect="non-scaling-stroke" />
+      <path v-if="period === 0 && history.length > 0" :d="`${txPath} V130 H0 Z`" fill="url(#mywrt-tx-grad)" />
+      <path v-if="period === 0 && history.length > 0" :d="txPath" fill="none" stroke="#65f7ea" stroke-width="2.6" vector-effect="non-scaling-stroke" />
     </svg>
 
     <div v-if="hoverTip.visible" id="tip" :style="{ left: hoverTip.leftPct + '%' }">

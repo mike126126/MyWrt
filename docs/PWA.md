@@ -21,3 +21,9 @@
 - `assets/brand/mywrt-logo.svg` 为 Illustrator 原始文件，按原字节复制至正式工程 `frontend/public/icons/logo.svg`。原始 AI 和 2134×2134 PNG 的归档及校验见 `assets/brand/README.md`。
 - 构建自动从此 SVG 渲染 16/32 favicon、180 iOS、192/512 标准 PWA 以及 512 maskable 图标。背景严格使用原稿 #1c1e22；普通图标不改变构图，maskable 仅做 88% 居中缩放以保留裁切安全区。
 - 禁止手工描摹或使用上一个 Logo 的 PNG。生产构建校验原始 SVG SHA256、PNG 尺寸、不透明度、背景与 maskable 安全区；图标加入静态缓存白名单。已安装 PWA 的系统图标刷新时机由浏览器/OS 决定。
+
+## test.7 离线体验修正
+
+- test.6 仅缓存静态文件，App.vue 仍以内存 Session 为主界面入口；冷启动会落入登录页。test.7 将界面状态与认证/连接分离，离线或路由器不可达时保留五页导航和离线提示。
+- 仅保存 `mywrt.ui.opened=1` 界面偏好；不是登录凭据。冷启动无 Session 时不发敏感 RPC，恢复联网后通过根 HEAD 检查真实路由器，必要时在 App 内重新登录。仍在内存中的有效会话通过 rpcd 校验后自动恢复数据。
+- 断开连接暂停轮询、清除敏感内存数据和失效请求结果；不显示虚假的零值或在线状态。不缓存密码、Token、路由器配置或设备列表，不排队离线管理操作。

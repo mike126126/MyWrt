@@ -204,3 +204,5 @@
     height: 44px;
   }
 }
+
+.login-shell.login-embedded { min-height: 0; padding: 12px 0; background: transparent; }

@@ -42,7 +42,7 @@ const discoveredMissing = computed(() =>
       </div>
     </div>
     <p v-else class="sub" style="margin-top: 12px">
-      {{ data.packageQuerySupported ? '未检测到已注册的第三方应用插件。' : '需要 mywrt-core 以启用已安装应用自动发现。' }}
+      {{ !data.lastUpdatedAt ? '应用数据尚不可用。' : data.packageQuerySupported ? '未检测到已注册的第三方应用插件。' : '需要 mywrt-core 以启用已安装应用自动发现。' }}
     </p>
 
     <div v-if="discoveredMissing.length > 0" class="border" style="margin-top: 16px">

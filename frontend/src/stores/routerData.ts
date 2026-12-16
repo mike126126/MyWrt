@@ -46,6 +46,7 @@ export const useRouterDataStore = defineStore('routerData', () => {
   let activeController: AbortController | null = null
   let inFlightTraffic = false
   let inFlightStatus = false
+  let dataGeneration = 0
 
   const onlineDevices = computed(() => devices.value.filter((d) => d.state === 'online'))
   const leaseOnlyDevices = computed(() => devices.value.filter((d) => d.state === 'lease-only'))
@@ -92,6 +93,7 @@ export const useRouterDataStore = defineStore('routerData', () => {
         api.devices.list(signal),
         api.applications.discover(signal),
       ])
+      if (signal.aborted) return
       capabilities.value = caps
       overview.value = ov
       network.value = net
@@ -102,11 +104,13 @@ export const useRouterDataStore = defineStore('routerData', () => {
       recordTrafficSample(net)
       lastUpdatedAt.value = Date.now()
     } catch (e) {
-      if (e instanceof ApiError && e.kind === 'aborted') return
+      if (signal.aborted || (e instanceof ApiError && e.kind === 'aborted')) return
       lastError.value = describeError(e)
     } finally {
-      loadingInitial.value = false
-      refreshing.value = false
+      if (!signal.aborted) {
+        loadingInitial.value = false
+        refreshing.value = false
+      }
     }
   }
 
@@ -114,8 +118,10 @@ export const useRouterDataStore = defineStore('routerData', () => {
     if (inFlightTraffic) return
     if (typeof document !== 'undefined' && document.hidden) return
     inFlightTraffic = true
+    const generation = dataGeneration
     try {
       const net = await api.network.getSummary()
+      if (generation !== dataGeneration) return
       network.value = net
       recordTrafficSample(net)
     } catch {
@@ -129,14 +135,16 @@ export const useRouterDataStore = defineStore('routerData', () => {
     if (inFlightStatus) return
     if (typeof document !== 'undefined' && document.hidden) return
     inFlightStatus = true
+    const generation = dataGeneration
     try {
       const [ov, devs] = await Promise.all([api.system.getOverview(), api.devices.list()])
+      if (generation !== dataGeneration) return
       overview.value = ov
       devices.value = devs
       lastUpdatedAt.value = Date.now()
       lastError.value = null
     } catch (e) {
-      if (!(e instanceof ApiError && e.kind === 'aborted')) {
+      if (generation === dataGeneration && !(e instanceof ApiError && e.kind === 'aborted')) {
         lastError.value = describeError(e)
       }
     } finally {
@@ -156,6 +164,7 @@ export const useRouterDataStore = defineStore('routerData', () => {
   }
 
   function stopPolling(): void {
+    dataGeneration++
     if (trafficTimer) {
       clearInterval(trafficTimer)
       trafficTimer = null
@@ -166,6 +175,8 @@ export const useRouterDataStore = defineStore('routerData', () => {
     }
     activeController?.abort()
     activeController = null
+    loadingInitial.value = false
+    refreshing.value = false
   }
 
   function reset(): void {

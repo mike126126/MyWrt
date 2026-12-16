@@ -2,6 +2,11 @@
 
 All notable changes to MyWrt are documented in this file.
 
+## [0.1.0-alpha.1-test.7] - development, not released
+
+- Separate local App Shell access from live router authentication; keep the full responsive UI on offline cold starts, verify reachability and any surviving session on reconnection, and request reauthentication within the app without persisting credentials or router data.
+- Pause RPC operations when disconnected and invalidate stale telemetry results; represent missing device and application data explicitly.
+
 ## [0.1.0-alpha.1-test.6] - 2026-12-16 (released pre-release; core hardware acceptance reported)
 
 - Supersede all earlier brand derivatives with the exact final Illustrator SVG supplied by the user. Generate all favicon and PWA PNG sizes from this approved source during development/build; preserve the prototype and validate SVG identity and maskable safe zone.

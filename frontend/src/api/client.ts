@@ -52,6 +52,9 @@ export class ApiClient {
   private transport: Transport
   private listeners: ApiClientListeners
   private wasOffline = false
+  private suspended = false
+
+  setSuspended(value: boolean): void { this.suspended = value }
 
   constructor(transport: Transport, listeners: ApiClientListeners = {}) {
     this.transport = transport
@@ -233,15 +236,21 @@ export class ApiClient {
       throw new ApiError('auth', '登录会话已过期，请重新登录', { code: -32001 })
     }
 
+    const currentSession = this.session
     const maxAttempts = opts.readonly ? 1 + (opts.retries ?? 1) : 1
     let lastError: unknown = null
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (this.suspended) throw new ApiError('network', '路由器连接已暂停')
+      if (this.session !== currentSession || opts.signal?.aborted) throw new ApiError('aborted', '请求已取消')
       try {
-        const res = await this.transport.call<T>(this.session.sid, object, method, args, opts)
+        const res = await this.transport.call<T>(currentSession.sid, object, method, args, opts)
+        if (this.session !== currentSession || this.suspended || opts.signal?.aborted)
+          throw new ApiError('aborted', '请求已取消')
         this.markOnline()
         return res
       } catch (err) {
+        if (this.session !== currentSession || opts.signal?.aborted) throw new ApiError('aborted', '请求已取消')
         lastError = err
         if (!(err instanceof ApiError)) throw err
 

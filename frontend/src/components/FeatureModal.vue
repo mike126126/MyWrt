@@ -117,11 +117,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         </div>
         <div class="row between line">
           <small>主题切换</small>
-          <a class="link" href="/cgi-bin/luci/admin/system/system" rel="noopener">打开系统主题设置</a>
+          <a v-if="auth.canManage" class="link" href="/cgi-bin/luci/admin/system/system" rel="noopener">打开系统主题设置</a>
+          <span v-else>连接并验证后可用</span>
         </div>
         <div class="row between line">
           <small>系统兼容功能</small>
-          <a class="link" href="/cgi-bin/luci/admin/status/overview" rel="noopener">更多管理功能</a>
+          <a v-if="auth.canManage" class="link" href="/cgi-bin/luci/admin/status/overview" rel="noopener">更多管理功能</a>
+          <span v-else>连接并验证后可用</span>
         </div>
         <button class="primary" @click="handleLogout">退出登录</button>
       </template>
@@ -221,6 +223,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
               :class="['switch', { on: data.panelVisibility.quickActions }]"
               @click="data.panelVisibility.quickActions = !data.panelVisibility.quickActions"
             />
+          </div>
+        </template>
+
+        <!-- Keep local navigation available, but do not mount network actions while disconnected. -->
+        <template v-else-if="!auth.canManage && !auth.isMockMode">
+          <div class="banner" role="status">
+            <span>{{ auth.connectionState === 'offline' ? '离线 · 连接路由器后可使用此功能' : '连接并验证身份后可使用此功能' }}</span>
           </div>
         </template>
 

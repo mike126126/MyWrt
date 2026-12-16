@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 
+const props = defineProps<{ embedded?: boolean }>()
 const auth = useAuthStore()
 const username = ref('root')
 const password = ref('')
@@ -17,7 +18,7 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="login-shell">
+  <div :class="['login-shell', { 'login-embedded': props.embedded }]">
     <section class="login-card" aria-label="登录 MyWrt">
       <div class="brand">
         <AppIcon :logo="true" />
@@ -60,7 +61,7 @@ async function onSubmit(): Promise<void> {
 
       <div class="login-footer">
         <span>MyWrt v{{ appVersion }}</span>
-        <a class="link" href="/cgi-bin/luci" rel="noopener">系统兼容管理</a>
+        <a v-if="!props.embedded" class="link" href="/cgi-bin/luci" rel="noopener">系统兼容管理</a>
       </div>
     </section>
   </div>

@@ -30,13 +30,13 @@ const filteredDevices = computed(() => {
   <article>
     <div class="row tools">
       <button :class="['pill', { on: filter === 'all' }]" @click="filter = 'all'">
-        全部 {{ data.devices.length }}
+        全部 {{ data.lastUpdatedAt ? data.devices.length : '--' }}
       </button>
       <button :class="['pill', { on: filter === 'online' }]" @click="filter = 'online'">
-        在线 {{ data.onlineDevices.length }}
+        在线 {{ data.lastUpdatedAt ? data.onlineDevices.length : '--' }}
       </button>
       <button :class="['pill', { on: filter === 'lease' }]" @click="filter = 'lease'">
-        仅租约 {{ data.leaseOnlyDevices.length }}
+        仅租约 {{ data.lastUpdatedAt ? data.leaseOnlyDevices.length : '--' }}
       </button>
       <input v-model="query" type="search" placeholder="搜索设备名称 / IP / MAC" />
     </div>
@@ -52,7 +52,7 @@ const filteredDevices = computed(() => {
         <span>{{ dev.state === 'online' ? '在线' : '仅租约' }}</span>
         <AppIcon :index="6" />
       </button>
-      <p v-if="filteredDevices.length === 0" class="sub">没有符合条件的设备</p>
+      <p v-if="filteredDevices.length === 0" class="sub">{{ data.lastUpdatedAt ? '没有符合条件的设备' : '设备数据尚不可用' }}</p>
     </div>
   </article>
 

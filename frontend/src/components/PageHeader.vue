@@ -25,7 +25,9 @@ const statusClass = computed(() => {
 const statusText = computed(() => {
   if (auth.isMockMode) return '模拟数据'
   if (auth.connectionState === 'connected') return '正常运行'
-  if (auth.connectionState === 'offline') return '连接中断'
+  if (auth.connectionState === 'offline') return '离线'
+  if (auth.connectionState === 'connecting') return '连接中'
+  if (auth.connectionState === 'auth-required') return '待验证'
   return '状态异常'
 })
 
@@ -42,8 +44,12 @@ const quickItems = computed(() =>
 )
 
 async function handleRefresh(): Promise<void> {
+  if (!auth.canManage) {
+    await auth.retryConnection()
+    return
+  }
   await data.loadAll()
-  ui.showToast(data.lastError ? data.lastError : auth.isMockMode ? '模拟数据已刷新' : '路由器数据已刷新')
+  if (auth.canManage) ui.showToast(data.lastError ? data.lastError : auth.isMockMode ? '模拟数据已刷新' : '路由器数据已刷新')
 }
 </script>
 
