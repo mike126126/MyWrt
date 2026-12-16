@@ -219,7 +219,12 @@ function readMenuPaths() {
 			if (type(menu) != 'object')
 				continue;
 			for (let path in keys(menu)) {
-				if (match(path, /^admin\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/))
+				const node = menu[path];
+				const action = node?.action?.type;
+				// Include only navigable view/template/group nodes, never arbitrary
+				// call endpoints or wildcards, even if they appear in menu metadata.
+				if (match(path, /^admin\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/) &&
+				    node?.title && (action == 'view' || action == 'template' || action == 'firstchild'))
 					paths['/cgi-bin/luci/' + path] = true;
 			}
 		} catch (e) {

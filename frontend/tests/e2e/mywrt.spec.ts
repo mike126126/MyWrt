@@ -23,6 +23,7 @@ const MIME: Record<string, string> = {
 }
 
 let mywrtSelected = true
+let rootUnresponsive = false
 
 function startStaticServer(routes: Record<string, string>, production = false): Promise<{ server: Server; url: string }> {
   return new Promise((resolvePromise) => {
@@ -30,6 +31,11 @@ function startStaticServer(routes: Record<string, string>, production = false): 
       const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1')
       const pathname = reqUrl.pathname
       if (pathname === '/' || (production && pathname === '/mywrt-sw.js')) {
+        if (pathname === '/' && production && rootUnresponsive) {
+          // Deliberately leave the connection unanswered until the worker aborts.
+          req.on('close', () => res.destroy())
+          return
+        }
         if (pathname === '/' && production && !mywrtSelected) {
           res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
           res.end('<html><body>Other theme</body></html>')
@@ -444,4 +450,18 @@ test('Offline cold start keeps the app; reconnect requires real authentication, 
   await expect(cold.locator('.login-card')).toBeVisible()
   expect(await cold.evaluate(() => Object.entries(localStorage))).toEqual([])
   await cold.close()
+})
+
+test('Unresponsive router root has a bounded local-shell fallback', async ({ page }) => {
+  await page.goto(prodUrl + '/', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  rootUnresponsive = true
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 8000 })
+    await expect(page.locator('header')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
+    await expect(page.locator('.login-card')).toHaveCount(0)
+  } finally {
+    rootUnresponsive = false
+  }
 })

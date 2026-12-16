@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '@/api/client'
+import { createApiModules } from '@/api/modules'
 import { ApiError } from '@/api/errors'
 import { ANONYMOUS_SID, parseReply, type Transport } from '@/api/transport'
 
@@ -125,6 +126,24 @@ describe('ApiClient authentication, session verification, retry, and error handl
     client.setSuspended(false)
     expect(await client.callRead('system', 'info')).toEqual({ ok: true })
     expect(call).toHaveBeenCalledTimes(3)
+  })
+
+  it('requires authentication for telemetry and preserves unknown counts', async () => {
+    const call = vi.fn().mockResolvedValueOnce({ ubus_rpc_session: 'sid-test', expires: 1800 })
+      .mockResolvedValueOnce({ count: 0, max: 65536 })
+      .mockResolvedValueOnce({ count: 'bad', max: -1 })
+      .mockResolvedValueOnce({ available: true, text: '<script>not markup</script>' })
+    const client = new ApiClient({ kind: 'router', call })
+    const api = createApiModules(client)
+    await expect(api.telemetry.connectionCounts()).rejects.toMatchObject({ kind: 'auth' })
+    expect(call).not.toHaveBeenCalled()
+    await client.login('root', 'secret')
+    expect(await api.telemetry.connectionCounts()).toEqual({ count: 0, max: 65536 })
+    expect(await api.telemetry.connectionCounts()).toEqual({ count: null, max: null })
+    expect(await api.telemetry.systemLogs()).toEqual({ available: true, text: '<script>not markup</script>' })
+    client.setSuspended(true)
+    await expect(api.telemetry.systemLogs()).rejects.toMatchObject({ kind: 'network' })
+    expect(call).toHaveBeenCalledTimes(4)
   })
 
   it('parses JSON-RPC envelopes and ubus status codes accurately', () => {
