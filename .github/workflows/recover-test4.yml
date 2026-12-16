@@ -1,0 +1,85 @@
+name: Recover MyWrt test.4 draft
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/recover-test4.yml']
+permissions: {}
+concurrency:
+  group: mywrt-recover-test4
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    if: github.repository == 'mike126126/MyWrt'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.1.0-alpha.1-test.4
+      COMMIT: ea67c230b4a33dd323286bf8fe9b6b920a6d7dd0
+      RELEASE_ID: '484829552'
+      BUILD_RUN: '49805104667'
+      ARTIFACT_ID: '17003362710'
+    steps:
+      - name: Verify original successful build job and artifact provenance
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" > run.json
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          python3 - <<'PY'
+          import json,os
+          run=json.load(open("run.json"))
+          jobs=json.load(open("jobs.json"))["jobs"]
+          a=json.load(open("artifact.json"))
+          assert run["head_sha"]==os.environ["COMMIT"]
+          assert any(j["name"]=="build" and j["conclusion"]=="success" for j in jobs)
+          assert a["id"]==int(os.environ["ARTIFACT_ID"])
+          assert a["name"]=="mywrt-release-assets" and not a["expired"]
+          assert a["workflow_run"]["id"]==int(os.environ["BUILD_RUN"])
+          assert a["workflow_run"]["head_sha"]==os.environ["COMMIT"]
+          assert a["digest"]=="sha256:a482022f18fd3ea7cf6d78d5206d81463d315b2b95f9bb696af36585a64ccace"
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: mywrt-release-assets
+          path: assets
+          run-id: 49805104667
+          github-token: ${{ github.token }}
+      - name: Verify exact tag, existing draft, and every original asset
+        run: |
+          set -euo pipefail
+          (cd assets && sha256sum -c SHA256SUMS)
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" > tag.json
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" > release.json
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID/assets" > published.json
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          tag=json.load(open("tag.json"))
+          r=json.load(open("release.json"))
+          assets=json.load(open("published.json"))
+          assert tag["object"]["type"]=="commit" and tag["object"]["sha"]==os.environ["COMMIT"]
+          assert r["id"]==int(os.environ["RELEASE_ID"]) and r["tag_name"]==os.environ["TAG"]
+          assert r["draft"] is True and r["prerelease"] is True
+          assert "Built from commit: "+os.environ["COMMIT"] in r["body"]
+          expected={p.name:(p.stat().st_size,"sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()) for p in pathlib.Path("assets").iterdir() if p.is_file()}
+          assert set(expected)=={"install.sh","SHA256SUMS","mywrt-core-0.1.0_alpha1-r4.apk","luci-theme-mywrt-0.1.0_alpha1-r4.apk"}
+          assert len(assets)==len(expected)
+          for a in assets:
+              assert a["state"]=="uploaded" and (a["size"],a["digest"])==expected.pop(a["name"]),a["name"]
+              print("Verified",a["name"],a["digest"])
+          assert not expected
+          PY
+      - name: Publish only the verified existing draft
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -F draft=false > published-release.json
+          python3 - <<'PY'
+          import json,os
+          r=json.load(open("published-release.json"))
+          assert r["id"]==int(os.environ["RELEASE_ID"]) and r["tag_name"]==os.environ["TAG"]
+          assert r["draft"] is False and r["prerelease"] is True
+          print(r["html_url"])
+          PY

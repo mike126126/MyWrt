@@ -1,30 +1,26 @@
 # 安装、实机验收与安全卸载 (`docs/INSTALL.md`)
 
 ## 1. 安全并存原则
-`v0.1.0-alpha.1` 采用与现有 LuCI 完全并存的安装策略：
-- `mywrt-core` 仅安装 `/usr/share/rpcd/ucode/mywrt` 与 `/usr/share/rpcd/acl.d/mywrt-core.json`。
-- `luci-theme-mywrt` 仅安装 `/www/mywrt/*`。
-- **绝不覆盖** `/www/index.html` 或原生 LuCI 文件，**不切换**默认主题，**不修改**网络、WAN/LAN、防火墙、SSH、TLS 证书、DNS 或密码，**不重启**路由器。
-- 安装包使用 ECDSA 密钥进行 APK v3 签名，安装脚本强制校验 `SHA256SUMS` 与 `mywrt-test-signing.pub.pem`（使用临时 `--keys-dir`，**不使用 `--allow-untrusted`，不修改 `/etc/apk/keys`**），并在安装前执行严格路径白名单审计与 `--simulate --no-network` 预演，防止意外升级无关软件包。
 
-## 2. macOS 一键诊断与安装（无需 Node.js / SDK / Docker）
-从 GitHub Pre-release 下载完整测试包 `mywrt-v0.1.0-alpha.1-test-bundle.zip` 并解压后，在终端进入解压目录：
+自 test.4 起，使用 GitHub Releases 的自包含安装器，不使用早期 test.1–test.3 签名测试包作为在线升级起点。
 
-### 第一步：只读脱敏诊断（先查后装）
+- `mywrt-core` 安装 rpcd 扩展、ACL、更新器与 SSH CLI；`luci-theme-mywrt` 安装 `/www/mywrt/*`。
+- 不覆盖原生 LuCI 或默认主题，不修改网络、防火墙、SSH、TLS、DNS 或密码，不重启路由器。
+- 安装器由固定 Release 提供，执行前必须核实其 SHA256；安装器从官方 GitHub API 获取 APK 的大小和 SHA256，镜像仅提供文件字节。
+- 对已通过完整性和路径审计的本地 APK，事务级使用 `apk add --no-network --allow-untrusted`，不修改全局信任策略，不跳过依赖检查。先预演，安装后检查实际版本、文件及 RPC，失败尝试回退。
+- 目前只验证 OpenWrt 25.12 APK 构建，真实 E20C 安装尚待验收。
+
+## 2. SSH 一键安装（无需 Node.js / SDK / Docker）
+
+使用已发布的 test.4 或后续兼容预发行版。在官方 Releases 页面打开对应版本，复制其发行说明中的完整安装命令（含固定版本号及 SHA256）；不要执行未经核实的远端脚本。
+
+连接 Radxa E20C：
+
 ```bash
-bash macos/diagnose-router.sh -h 192.168.88.1 -p 51922 -u root
+ssh -p 51922 root@192.168.88.1
 ```
-脚本使用 Dropbear 兼容的 SSH 管道传输与执行，输出脱敏诊断报告至本地 `mywrt-router-diagnostics-*.txt`。
 
-### 第二步：安全测试安装
-```bash
-bash macos/install-mywrt.sh -h 192.168.88.1 -p 51922 -u root
-```
-脚本将自动：
-1. 在 macOS 本地通过 `shasum -a 256 -c SHA256SUMS` 校验所有文件；
-2. 连接路由器读取真实机型、固件版本与 `apk` 版本并请用户确认；
-3. 通过 Dropbear 兼容的 `tar`-over-SSH 传输并在路由器上执行 `install-test.sh`；
-4. 安装后自动验证 `apk info -e`、文件完整性以及 `ubus call mywrt version` / `capabilities`，任一步骤失败则自动回滚。
+在路由器 SSH 内执行发行说明中的命令。安装器在不满足固件、依赖或完整性要求时停止；不强制覆盖旧版未跟踪安装。若已有早期测试包，先检查现状，不直接混用旧安装器。安装成功后通过 `mywrt status` 检查状态，访问 `/mywrt/`。
 
 ## 3. 分场景实机验收指引
 
@@ -54,6 +50,6 @@ bash macos/install-mywrt.sh -h 192.168.88.1 -p 51922 -u root
 # 查看路由器端日志
 ssh -p 51922 root@192.168.88.1 'ubus list mywrt; logread -e rpcd | tail -n 30'
 
-# macOS 一键安全卸载（可重复安全执行，严格校验卸载结果）
-bash macos/uninstall-mywrt.sh -h 192.168.88.1 -p 51922 -u root
+# test.4 起使用内置 CLI 卸载（保留原生 LuCI 与网络配置）
+ssh -p 51922 root@192.168.88.1 'mywrt uninstall'
 ```

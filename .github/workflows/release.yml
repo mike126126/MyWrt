@@ -136,9 +136,21 @@ jobs:
               gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" >/dev/null
             fi
           fi
-          gh release create "$TAG" assets/* --verify-tag --draft --prerelease --title "MyWrt $TAG" --notes-file notes.md
-          release_id="$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id")"
+          # Capture the ID from the creation response; draft discovery can be delayed.
+          release_id="$(gh api --method POST "repos/$GH_REPO/releases" \
+            -f tag_name="$TAG" -f target_commitish="$COMMIT" \
+            -f name="MyWrt $TAG" -f body="$(cat notes.md)" \
+            -F draft=true -F prerelease=true --jq '.id')"
           [[ "$release_id" =~ ^[0-9]+$ ]]
+          for file in assets/*; do
+            name="$(basename "$file")"
+            [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]
+            curl --fail-with-body --silent --show-error --request POST \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Content-Type: application/octet-stream' \
+              --data-binary "@$file" \
+              "https://uploads.github.com/repos/$GH_REPO/releases/$release_id/assets?name=$name" >/dev/null
+          done
           gh api "repos/$GH_REPO/releases/$release_id/assets" > published.json
           python3 - <<'PY'
           import hashlib,json,pathlib
@@ -146,7 +158,9 @@ jobs:
           expected={p.name:(p.stat().st_size,"sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()) for p in pathlib.Path("assets").iterdir() if p.is_file()}
           assert len(actual)==len(expected)
           for a in actual:
+              assert a["state"] == "uploaded", a["name"]
               assert (a["size"],a["digest"]) == expected.pop(a["name"]), a["name"]
           assert not expected
           PY
-          gh release edit "$TAG" --draft=false
+          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false > release.json
+          python3 -c 'import json,os; r=json.load(open("release.json")); assert r["tag_name"]==os.environ["TAG"] and r["draft"] is False and r["prerelease"] is True'
