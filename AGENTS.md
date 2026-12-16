@@ -5,8 +5,8 @@
 ## 1. 产品定位
 MyWrt 是按 LuCI 标准主题机制安装、注册、选择、切换和卸载的全平台响应式 PWA 路由器管理主题，基于 OpenWrt 原生系统能力（uHTTPd / ubus / rpcd / UCI / ucode）构建，支持 OpenWrt、ImmortalWrt、FanchmWrt。
 - 手机、平板、电脑**全平台共享同一套 MyWrt 响应式 PWA 界面与业务逻辑**。
-- 安装注册 `luci.themes.MyWrt=/luci-static/mywrt`，保留现有主题；用户在 LuCI 系统设置选择 MyWrt 后，原管理首页进入 PWA。`/mywrt/` 为内部运行路径，非第二个默认管理入口。
-- 禁止按设备回退 LuCI；仅对显式兼容页面、主题切换及应急入口保留原生 LuCI，禁止全局重定向第三方插件/API/POST。卸载时恢复可用的已安装主题。
+- 安装注册 `luci.themes.MyWrt=/luci-static/mywrt`，保留现有主题；用户选择 MyWrt 后，路由器 IP 或域名的根路径 `/` 必须直接提供同一 MyWrt App Shell，浏览器与已安装 PWA 的启动地址均为 `/`。禁止 `/mywrt/` 独立应用入口、跳转桥接、设备分流、Bootstrap 主题套壳；主题资产可使用 `/luci-static/mywrt/`。切换到其他主题后恢复该主题原生入口。
+- 未迁移的 LuCI 功能和第三方插件必须在 MyWrt 自有主题框架中承载，不显示 Bootstrap 或其他主题的完整界面；保留原生 RPC、ACL、认证、菜单与 POST 行为。仅 SSH 等明确应急恢复允许绕过主题。卸载时恢复可用的已安装主题。
 - 零外部云服务强制依赖，本地局域网可独立完成管理。
 
 ## 2. 高保真原型保护（不可违反）
@@ -34,7 +34,7 @@ MyWrt 是按 LuCI 标准主题机制安装、注册、选择、切换和卸载�
 ## 5. PWA 本地优先与全平台统一原则
 - App Shell（HTML/JS/CSS/SVG/图标）构建时生成显式静态白名单预缓存，本地优先加载。
 - 路由器离线时 App Shell 仍可打开并切换导航，明确展示连接异常，禁止伪造实时状态或缓存管理指令待联网后自动执行。
-- Service Worker 作用域严格限制在 `/mywrt/`，不得干扰 `/cgi-bin/luci` 或 `/ubus`。
+- 根路径 PWA 的 Service Worker 必须具有 `/` 作用域，但仅可处理根路径 GET 导航和显式 MyWrt 静态资源白名单，绝不拦截 `/cgi-bin/luci`、`/ubus`、其他应用或任何非 GET 请求。必须验证其他主题切换后不被缓存接管，禁止缓存任何服务端登录页、认证信息或原生 LuCI 响应。保留本地优先静态资源和离线体验；根导航的主题状态校验与离线策略必须经测试。
 - 新版静态资源后台下载并校验完整后等待安全时机切换，禁止在用户填写表单时强制刷新页面。
 
 ## 6. 安全与权限规范

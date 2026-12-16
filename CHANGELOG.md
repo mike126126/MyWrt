@@ -2,6 +2,10 @@
 
 All notable changes to MyWrt are documented in this file.
 
+## [0.1.0-alpha.1-test.6] - 2026-12-16 (development, not released)
+
+- Correct the product contract: the selected MyWrt theme must directly serve the router root URL, share a single responsive UI and PWA start URL across platforms, and use MyWrt-owned compatibility templates. Add an isolated root-response implementation and tests; package integration and root-scope PWA migration remain pending.
+
 ## [0.1.0-alpha.1-test.5] - 2026-12-16 (development, pending acceptance)
 
 - Embed fixed APK digests in the checksum-verified first-install script; provide automatic mirror fallback for the installer and packages, bounded network timeouts and a repository-owned CDN release catalog for API fallback.

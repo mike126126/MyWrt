@@ -1,29 +1,39 @@
-# MyWrt 技术架构 (`docs/ARCHITECTURE.md`)
+# MyWrt 技术架构
 
-## 1. 总体分层
+## 1. 用户确认的架构合同（test.6 起的强制目标）
+
+MyWrt 是标准 LuCI 主题本身，不是在 OpenWrt 上额外部署的管理应用。test.5 虽已注册主题、实机独立 PWA 已能显示数据，但其 Bootstrap 兼容模板和 /mywrt/ 跳转入口未通过架构验收，不得延续。
 
 ```text
-手机 / 平板 / 电脑（同一套响应式 PWA 应用）
-        │
-        ▼
-MyWrt PWA 前端 (/www/mywrt/, Vue 3 + TS + Vite + Router + Pinia)
-  ├── App Shell + 本地静态缓存 (sw.js, 作用域 /mywrt/)
-  ├── 5 个一级页面 + 完整原型功能目录 + 移动端跟手滑动
-  └── Unified ApiClient (/ubus JSON-RPC 2.0, 内存会话)
-        │
-        ▼
-MyWrt 兼容适配层 (mywrt-core + adapters/)
-  ├── /usr/share/rpcd/ucode/mywrt (只读 ucode 扩展)
-  ├── /usr/share/rpcd/acl.d/mywrt-core.json (最小权限 ACL)
-  └── 固件/插件能力检测 (OpenWrt / ImmortalWrt / FanchmWrt)
-        │
-        ▼
-OpenWrt 原生系统 (uHTTPd + ubus + rpcd + UCI + ucode + procd + LuCI)
+手机 / 平板 / 电脑 / 已安装 PWA
+                │
+                ▼
+原路由器 IP 或管理域名首页 /
+                │
+                ▼
+OpenWrt 原生主题选择（luci.main.mediaurlbase）
+                │
+        MyWrt 被选中
+                ▼
+同一 MyWrt App Shell（Vue / TS / Vite / Pinia）
+  ├── 统一登录、五个一级页面、响应式布局
+  ├── PWA manifest 启动地址 /，根 scope 下严格请求白名单
+  ├── MyWrt 原生 LuCI 主题模板承载尚未迁移的功能与插件
+  └── 同一 origin 的 /ubus，原生 rpcd ACL / UCI
+                │
+                ▼
+OpenWrt / ImmortalWrt / FanchmWrt
 ```
 
-## 2. 关键工程决策
+## 2. 实施约束
 
-- **零额外常驻进程**：静态资源直接由 OpenWrt 原生 `uHTTPd` 在 `/www/mywrt/` 提供服务；后端能力通过 `rpcd-mod-ucode` 加载，不引入 Node/Go/Python/Docker。
-- **路由模式**：前端采用 `createWebHashHistory()`，无需修改 `uHTTPd` 的重写规则，也避免与 `/cgi-bin/luci` 冲突。
-- **生产与模拟严格隔离**：`src/api/index.ts` 通过 `import.meta.env.MODE === 'mock'` 编译期分支选择传输层；生产构建（`npm run build`）经 Rollup Tree-shaking 彻底移除 `src/api/mock/transport.ts`，并由 `scripts/postbuild.mjs` 自动审计。
-- **标准 LuCI 主题**：安装注册 MyWrt，保留当前主题；选择 MyWrt 后原管理首页通过主题模板进入 `/mywrt/` PWA。兼容页面使用独立的原生 LuCI 模板，系统主题设置可切换回其他主题。仅修改 `luci` 主题选项，不覆盖 `/www/index.html` 或任何网络配置。
+- 标准注册、用户主动选择和卸载恢复，其他主题未选 MyWrt 时不受影响。
+- 根路径直接返回 App Shell，不再从 LuCI 跳往 /mywrt/。静态资源放在 /luci-static/mywrt/（资源路径不是管理入口）。
+- 不覆盖原厂 /www/index.html、/www/cgi-bin/luci 或其他主题文件；不引入额外守护进程。根入口可使用 uHTTPd 已支持的 index_page 机制，前提是验证现有配置、默认入口回退、HTTP/HTTPS 和安装/升级/卸载恢复。禁止未验证即修改用户设备。若有非标准首页配置，先检测并停止而不是强制覆盖。
+- 原生兼容页面需要 MyWrt 自有 header/footer/sysauth 及主题样式，保留原生 LuCI 的实际业务逻辑、认证、菜单和配置提交。禁止 include Bootstrap 作为最终方案。
+- PWA 的 id/start_url/scope 与根路径一致；只预缓存无凭据的静态 Shell 和白名单资产，禁止缓存 LuCI、RPC 或认证响应。根导航需保证切回其他主题后不会被 MyWrt 缓存劫持。离线启动策略需经过切换和断网用例验证。
+- 不改原型、网络、DNS、防火墙、SSH、密码、HTTPS 证书、绑定域名；保留 test.5 的镜像回退、安装器内置摘要及在线升级机制。
+
+## 3. 当前状态
+
+test.5 是已发布但架构未验收的过渡版本。根入口响应逻辑将先独立实现及测试，随后才接入 APK 生命周期、根 PWA、兼容模板和实机验收。未接入的模块不得宣称完成或触发新 Release。

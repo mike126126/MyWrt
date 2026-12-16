@@ -58,6 +58,7 @@ jobs:
         run: |
           shellcheck -x \
             install.sh \
+            packages/luci-theme-mywrt/integration/root-response.sh \
             packages/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register \
             packages/luci-theme-mywrt/root/etc/uci-defaults/30-luci-theme-mywrt \
             backend/bin/mywrt-updater \
@@ -71,6 +72,8 @@ jobs:
             scripts/macos/uninstall-mywrt.sh
       - name: Test standard theme landing and compatibility routing
         run: node scripts/tests/test-theme-entry.cjs
+      - name: Test candidate root-response contract
+        run: node scripts/tests/test-root-response.cjs
       - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '

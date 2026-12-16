@@ -1,24 +1,14 @@
-# MyWrt PWA 缓存与更新策略 (`docs/PWA.md`)
+# MyWrt PWA 缓存与更新策略
 
-## 1. Web App Manifest
-- 文件：`frontend/public/manifest.json`（部署至 `/www/mywrt/manifest.json`）。
-- 配置：`id: "/mywrt/"`、`scope: "./"`、`start_url: "./?source=pwa"`、`display: "standalone"`。
-- 图标：由已确认的原型 `logo.svg` 直接渲染生成 `icon-192.png`、`icon-512.png`、`maskable-512.png` 与 `apple-touch-icon-180.png`。
+## 用户确认的 test.6 目标
 
-## 2. Service Worker 作用域与缓存白名单
-- 模板：`frontend/src/pwa/sw-template.js`，构建期由 `frontend/build/pwa-plugin.ts` 注入显式静态文件白名单 `PRECACHE` 与基于内容 SHA-256 的 `CACHE_VERSION`。
-- **作用域严格限定在 `/mywrt/`**，绝不拦截 `/cgi-bin/luci`、`/ubus` 或其他同源路径。
-- **永不缓存**：所有非 `GET` 请求、任何带未知查询参数的非导航请求、以及任何不在构建静态白名单内的响应（包括所有 RPC 接口与会话凭据）。
+- 浏览器与 PWA 安装入口均为路由器原管理根路径 /；manifest 的 id、start_url、scope 均为 /。不得要求打开 /mywrt/。
+- 静态文件统一部署于 /luci-static/mywrt/；根路径返回同一静态 App Shell，不含认证数据。
+- 根作用域 Service Worker 只处理根路径 GET 导航和构建生成的静态文件白名单。不得 intercept /ubus、/cgi-bin/luci、其他主题或插件资源，也不得缓存任何动态 HTML、POST、认证信息、Cookie、Session Token。
+- 本地优先加载已缓存的 App Shell 和静态资产、后台更新；根导航必须验证当前主题并避免切换其他主题后仍被旧缓存接管。根导航的本地优先与主题切换一致性须通过离线、在线、切换和卸载测试后才交付。禁止用 cache-first 无条件接管整个 origin。
+- 不在离线状态排队执行管理指令；安全时机切换新版本，不强制打断表单。
+- PWA 安装及 Service Worker 需要可信 HTTPS。普通局域网 HTTP 仍提供相同响应式 Web UI，不改变证书或暴露管理端口。
 
-## 3. 本地优先与离线体验
-- 导航请求（`req.mode === 'navigate'`）优先从本地静态缓存返回 App Shell（`index.html`），离线时仍可打开框架并切换页面；若尚未缓存则返回 `offline.html`。
-- 路由器断连时顶部显示明确离线横幅，暂停实时数据展示与管理操作，**不伪造数据、不队列化管理指令**。
+## 当前 test.5 状态
 
-## 4. 静默更新与安全切换
-1. 浏览器检测到新的 `sw.js` 后在后台下载全部新静态资源；任一文件下载失败则中止安装，继续保留旧版本。
-2. 新版本进入 `waiting` 状态后，页面显示温和的“发现新版本，点击刷新切换”提示。
-3. 仅在用户主动点击切换时发送 `SKIP_WAITING` 激活新版本并清理旧缓存，避免在表单编辑期间强行刷新。
-
-## 5. HTTPS 与安全上下文要求
-- Service Worker 与浏览器 PWA 安装能力要求安全上下文（可信 HTTPS 或 `localhost`）。
-- 局域网普通 HTTP 访问仍可使用完整的 MyWrt 网页管理界面，但浏览器不会注册 Service Worker；MyWrt 不会要求关闭浏览器安全策略、不会擅自替换路由器的 HTTPS 证书，也不会自动向公网暴露管理端口。
+旧版 manifest 和 Service Worker 仍以 /mywrt/ 为范围；该实现只用于历史过渡测试，不能作为新架构的验收依据。迁移时必须清理旧 MyWrt 专属注册与缓存，不得影响其他应用。
