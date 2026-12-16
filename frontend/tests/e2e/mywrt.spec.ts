@@ -415,7 +415,22 @@ test('Offline cold start keeps the app; reconnect requires real authentication, 
   expect(rpcCount).toBe(before)
   await cold.getByRole('button', { name: '关闭', exact: true }).click()
 
+  // Device has Internet connectivity but the router itself is unreachable.
+  let unreachableChecks = 0
+  await cold.route(prodUrl + '/', async (route) => {
+    if (route.request().method() === 'HEAD') {
+      unreachableChecks++
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
   await context.setOffline(false)
+  await expect.poll(() => unreachableChecks).toBeGreaterThan(0)
+  await expect(cold.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
+  await expect(cold.locator('.login-card')).toHaveCount(0)
+  expect(rpcCount).toBe(before)
+  await cold.unroute(prodUrl + '/')
+  await cold.getByRole('button', { name: '重试连接', exact: true }).click()
   await expect(cold.getByText('需要重新验证身份才能读取实时数据或管理路由器。')).toBeVisible()
   await expect(cold.locator('header')).toBeVisible()
   expect(loginCount).toBe(1)

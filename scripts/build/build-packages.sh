@@ -7,9 +7,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SDK_DIR="${OPENWRT_SDK_DIR:-/home/antigravity/sdk/openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64}"
 OUT_DIR="${MYWRT_OUT_DIR:-${REPO_ROOT}/dist/packages}"
 
-MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.6}"
+MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.7}"
 MYWRT_PKG_VERSION="${MYWRT_PKG_VERSION:-0.1.0_alpha1}"
-MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-6}"
+MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-7}"
 MYWRT_CHANNEL="${MYWRT_CHANNEL:-development}"
 if [ ! -d "${SDK_DIR}" ] || [ ! -f "${SDK_DIR}/rules.mk" ]; then
   echo "ERROR: OpenWrt SDK not found at ${SDK_DIR}" >&2
