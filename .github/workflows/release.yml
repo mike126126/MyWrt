@@ -1,6 +1,8 @@
 name: MyWrt Release
 on:
   push:
+    branches: [develop]
+    paths: ['.github/release-request.txt']
     tags: ['v*-alpha.*-test.*', 'v*-beta.*']
   workflow_dispatch:
     inputs:
@@ -16,19 +18,31 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Validate release tag and derive package version
+      - name: Validate release request and derive package version
+        id: release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/develop ]]; then
+            TAG="$(cat .github/release-request.txt)"
+          fi
+          export TAG
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           import os,re
           tag=os.environ['TAG']
@@ -38,6 +52,16 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:
               f.write(f"MYWRT_SEMVER={tag[1:]}\nMYWRT_PKG_VERSION={(base or bb)}_{(stage or bs)}{(n or bn)}\nMYWRT_PKG_RELEASE={rel or 1}\n")
           PY
+      - name: Verify prototype baseline untouched
+        run: |
+          sha256sum -c <<'EOF'
+          0bbadf4b89e3ba2c9f10096df2a40155ebee41c41419efec5e10def80d28297d  prototype/v0.1/center.css
+          91c9eff2ea941672548be281ff0c4edff80eac8a5d138282370a2b97b065516b  prototype/v0.1/center.js
+          e032f641358d24870863887f4b3dccda2e51c9b4c7a0e8b8324d7a9d25334e5a  prototype/v0.1/index.html
+          8fc862669a3351288e88c4c5792e5706a692ab3adae90f6875ef72a52c252c2b  prototype/v0.1/navigation.css
+          1ea04c532e7ecb9e0b6b8da1aaac52e69f96897d6472cbb79d66e58c87e6f0c2  prototype/v0.1/navigation.js
+          54759064471e11b63c3bbf1de386135e7eac58fa40645b485b23c5cb262f750f  prototype/v0.1/README.md
+          EOF
       - name: Check frontend
         working-directory: frontend
         run: |
@@ -80,9 +104,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: mywrt-release-assets
@@ -90,7 +111,9 @@ jobs:
       - name: Publish complete pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha\.[0-9]+-test\.[0-9]+|beta\.[0-9]+)$ ]]
@@ -100,12 +123,23 @@ jobs:
           fi
           (cd assets && sha256sum -c SHA256SUMS)
           sha="$(sha256sum assets/install.sh | awk '{print $1}')"
-          printf 'Development pre-release; physical-router acceptance pending.\n\nSHA256-verified installer (run in router SSH):\n\n' > notes.md
+          printf 'Development pre-release; physical-router acceptance pending.\n\nBuilt from commit: %s\n\nSHA256-verified installer (run in router SSH):\n\n' "$COMMIT" > notes.md
           channel=development
           [[ "$TAG" != *-beta.* ]] || channel=beta
           printf '    p=/tmp/mywrt-install.sh; wget -O "$p" https://github.com/mike126126/MyWrt/releases/download/%s/install.sh && printf "%%s  %%s\\n" %s "$p" | sha256sum -c - && sh "$p" --channel %s --version %s\n' "$TAG" "$sha" "$channel" "$TAG" >> notes.md
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          # Branch-triggered requests may create the tag, but never overwrite one.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/develop ]]; then
+            if tag_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null)"; then
+              [[ "$tag_sha" == "$COMMIT" ]] || { echo "Tag already points elsewhere" >&2; exit 1; }
+            else
+              gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" >/dev/null
+            fi
+          fi
           gh release create "$TAG" assets/* --verify-tag --draft --prerelease --title "MyWrt $TAG" --notes-file notes.md
-          gh release view "$TAG" --json assets --jq '.assets' > published.json
+          release_id="$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id")"
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/$release_id/assets" > published.json
           python3 - <<'PY'
           import hashlib,json,pathlib
           actual=json.loads(pathlib.Path("published.json").read_text())
