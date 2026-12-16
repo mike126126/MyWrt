@@ -849,8 +849,11 @@ cmd_start_async() {
 	cp "$0" "${runner}"
 	chmod +x "${runner}"
 	if command -v setsid >/dev/null 2>&1; then
+		# Positional parameters are deliberately expanded by the detached child shell.
+		# shellcheck disable=SC2016
 		setsid sh -c '"$1" _run "$2" "$3" "$4" "$5" 0; rc=$?; rm -f "$1"; exit "$rc"' sh "${runner}" "${task_id}" "${req_channel}" "${req_version}" "${req_source}" </dev/null >/dev/null 2>&1 &
 	else
+		# shellcheck disable=SC2016
 		nohup sh -c '"$1" _run "$2" "$3" "$4" "$5" 0; rc=$?; rm -f "$1"; exit "$rc"' sh "${runner}" "${task_id}" "${req_channel}" "${req_version}" "${req_source}" </dev/null >/dev/null 2>&1 &
 	fi
 	printf '{"ok":true,"task_id":"%s"}\n' "${task_id}"

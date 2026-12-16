@@ -1,5 +1,6 @@
+#!/usr/bin/env bash
 # Reproducible OpenWrt SDK build; no custom release signing secrets.
-# NEVER generates throwaway keys: fails closed if persistent signing private keys are absent.
+# Release integrity is verified against official GitHub asset digests; no custom key provisioning.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
