@@ -9,9 +9,11 @@
 - 不在离线状态排队执行管理指令；安全时机切换新版本，不强制打断表单。
 - PWA 安装及 Service Worker 需要可信 HTTPS。普通局域网 HTTP 仍提供相同响应式 Web UI，不改变证书或暴露管理端口。
 
-## 当前 test.5 状态
+## test.6 根入口实现
 
-旧版 manifest 和 Service Worker 仍以 /mywrt/ 为范围；该实现只用于历史过渡测试，不能作为新架构的验收依据。迁移时必须清理旧 MyWrt 专属注册与缓存，不得影响其他应用。
+- Manifest 位于 /luci-static/mywrt/manifest.json，id/start_url/scope 均为 /。Worker 脚本 /mywrt-sw.js，scope /；构建白名单只含 /luci-static/mywrt/ 下的静态文件。旧 /mywrt/ worker 只在确认脚本 URL 为旧 MyWrt 时注销，不覆盖其他应用已有的根 worker。
+- 在线根导航先以 no-store 请求根 URL，核实 X-MyWrt-Shell: 1，再取本地缓存 Shell；其他主题响应原样交给浏览器并注销 MyWrt worker/清理 MyWrt 缓存。网络请求失败时回退静态缓存，绝不离线提交配置。根导航需要一次轻量主题检查，防止在线主题切换被旧缓存覆盖。
+- 不缓存根动态响应或认证数据；静态文件以 omit credentials、禁止重定向的方式预缓存，任意文件失败则放弃本次缓存。版本资源仍采用安全时机更新。
 
 ## 最终确认品牌资源（2026-12-16）
 

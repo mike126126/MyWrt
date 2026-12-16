@@ -23,5 +23,5 @@ try {
   assert.match(run(active,'GET','/',path.join(dir,'missing')),/Location: \/index.html/);
   for (const uri of ['/ubus','/cgi-bin/luci','/mywrt/']) assert.match(run(active,'GET',uri),/^Status: 404/);
   assert.match(run(active,'POST','/'),/^Status: 405/);
-  console.log('Root-response contract: PASS (isolated; not router integration)');
+  console.log('Root-response contract: PASS');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

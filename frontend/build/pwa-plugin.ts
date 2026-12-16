@@ -62,8 +62,9 @@ export function mywrtPwa(opts: Options): Plugin {
         hash.update(f)
         hash.update(files.get(f) ?? '')
       }
-      const cacheVersion = hash.digest('hex').slice(0, 16)
       const template = readFileSync(join(root, 'src/pwa/sw-template.js'), 'utf8')
+      hash.update(template)
+      const cacheVersion = hash.digest('hex').slice(0, 16)
       if (!precache.includes('index.html')) throw new Error('Missing static App Shell')
       const urls = precache.map((f) => opts.base + f)
       const sw = template

@@ -6,7 +6,7 @@ All notable changes to MyWrt are documented in this file.
 
 - Supersede all earlier brand derivatives with the exact final Illustrator SVG supplied by the user. Generate all favicon and PWA PNG sizes from this approved source during development/build; preserve the prototype and validate SVG identity and maskable safe zone.
 
-- Correct the product contract: the selected MyWrt theme must directly serve the router root URL, share a single responsive UI and PWA start URL across platforms, and use MyWrt-owned compatibility templates. Add an isolated root-response implementation and tests; package integration and root-scope PWA migration remain pending.
+- Integrate the native uHTTPd root index, package-owned CGI, reversible registration, root PWA manifest and strict Service Worker cache boundaries; eliminate the separate /mywrt/ deployment and Bootstrap template includes. Render native LuCI functions in MyWrt's own compatibility frame. Add native web-server/configuration lifecycle and browser tests. Existing test.5 requires a clean uninstall before installing test.6; physical acceptance remains pending.
 
 ## [0.1.0-alpha.1-test.5] - 2026-12-16 (development, pending acceptance)
 

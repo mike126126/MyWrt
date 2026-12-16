@@ -71,10 +71,12 @@ jobs:
             scripts/macos/diagnose-router.sh \
             scripts/macos/install-mywrt.sh \
             scripts/macos/uninstall-mywrt.sh
-      - name: Test standard theme landing and compatibility routing
-        run: node scripts/tests/test-theme-entry.cjs
-      - name: Test candidate root-response contract
-        run: node scripts/tests/test-root-response.cjs
+      - name: Test root-response and MyWrt-owned template contract
+        run: |
+          node scripts/tests/test-root-response.cjs
+          node scripts/tests/test-theme-contract.cjs
+      - name: Build pinned native OpenWrt web tools and exercise root lifecycle
+        run: bash scripts/tests/test-native-root.sh
       - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '

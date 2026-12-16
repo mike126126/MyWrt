@@ -34,6 +34,11 @@ OpenWrt / ImmortalWrt / FanchmWrt
 - PWA 的 id/start_url/scope 与根路径一致；只预缓存无凭据的静态 Shell 和白名单资产，禁止缓存 LuCI、RPC 或认证响应。根导航需保证切回其他主题后不会被 MyWrt 缓存劫持。离线启动策略需经过切换和断网用例验证。
 - 不改原型、网络、DNS、防火墙、SSH、密码、HTTPS 证书、绑定域名；保留 test.5 的镜像回退、安装器内置摘要及在线升级机制。
 
-## 3. 当前状态
+## 3. test.6 实施
 
-test.5 是已发布但架构未验收的过渡版本。根入口响应逻辑将先独立实现及测试，随后才接入 APK 生命周期、根 PWA、兼容模板和实机验收。未接入的模块不得宣称完成或触发新 Release。
+- 包内 CGI 索引 `/www/cgi-bin/mywrt-root` 仅响应 GET/HEAD 的根路径，读取当前标准 LuCI 主题。MyWrt 激活时直接输出静态 Shell（HTTP 200，X-MyWrt-Shell: 1）；其他主题则返回原厂 index.html。没有 /mywrt/ 应用目录。
+- 安装在验证 stock 首页与 web 配置后，仅调整 uhttpd.main.index_page，记录旧值并 reload；卸载或回退至旧版时恢复该值。已有未知自定义索引、非标准根目录或未提交配置时拒绝接入。不改变 HTTP/TLS 监听或认证设置。
+- 兼容功能使用 MyWrt 自有 header/footer/sysauth、兼容 CSS 和 ACL 过滤后的 LuCI 菜单，继续由原生 LuCI 处理表单、权限及认证。PWA 与 native LuCI 保持各自原生认证会话，不复制 Cookie/绕过认证插件；打开原生兼容功能可能需要再次验证。尚未迁移的插件功能仍由原插件执行，而不是伪造实现。
+- root-scope worker 在线首先验证根主题标记，然后复用本地静态 Shell；断网使用已缓存的无凭据 Shell。这样避免切换 MaoFan 后被旧缓存劫持。根导航需要一次轻量网络检查；业务数据不阻塞静态资源渲染。
+- test.5 的旧更新器不认识新的文件路径白名单，因此从 test.5 到 test.6 采用先切回原主题、卸载 test.5、再用校验后的 test.6 安装器安装；后续 root 版继续使用内置在线更新。实际发布及真机验收以 CI 与设备测试为准。
+

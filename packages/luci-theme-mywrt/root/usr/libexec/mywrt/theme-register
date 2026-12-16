@@ -6,7 +6,7 @@ umask 077
 ROOT="${MYWRT_THEME_ROOT:-}"
 THEME=/luci-static/mywrt
 BOOTSTRAP=/luci-static/bootstrap
-INDEX=cgi-bin/mywrt-root
+INDEX='cgi-bin/mywrt-root'
 STATE="$ROOT/etc/mywrt/theme-root-index"
 error() { printf 'MyWrt theme: %s\n' "$*" >&2; exit 1; }
 get() { uci -q get "$1" || true; }
@@ -20,8 +20,9 @@ preflight() {
 	[ "$(get uhttpd.main.home)" = /www ] || error 'Unsupported web document root.'
 	cgi="$(get uhttpd.main.cgi_prefix)"
 	[ -z "$cgi" ] || [ "$cgi" = /cgi-bin ] || error 'Unsupported CGI prefix.'
-	[ -f "$ROOT/www/index.html" ] &&
-		grep -Eq 'URL=/?cgi-bin/luci/?[" ]' "$ROOT/www/index.html" || error 'Nonstandard OpenWrt homepage; refusing to replace index selection.'
+	if [ ! -f "$ROOT/www/index.html" ] || ! grep -Eq 'URL=/?cgi-bin/luci/?[" ]' "$ROOT/www/index.html"; then
+		error 'Nonstandard OpenWrt homepage; refusing to replace index selection.'
+	fi
 	clean_config uhttpd
 	clean_config luci
 	index="$(get uhttpd.main.index_page)"
@@ -43,8 +44,9 @@ attach_root() {
 		mv "$STATE.tmp" "$STATE"
 		uci set "uhttpd.main.index_page=$INDEX"
 		uci commit uhttpd
-		reload_http
 	fi
+	# Also reload after an interrupted previous registration.
+	reload_http
 }
 detach_root() {
 	index="$(get uhttpd.main.index_page)"

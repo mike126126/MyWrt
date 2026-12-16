@@ -14,10 +14,10 @@ if (import.meta.env.PROD && window.location.pathname !== '/') {
 }
 
 function mountApp(): void {
-const app = createApp(App)
-app.use(createPinia())
-app.use(createAppRouter())
-app.mount('#app')
+  const app = createApp(App)
+  app.use(createPinia())
+  app.use(createAppRouter())
+  app.mount('#app')
 
-initPwa()
+  initPwa()
 }

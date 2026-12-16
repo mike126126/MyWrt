@@ -41,8 +41,11 @@ describe('Security & cache isolation invariants', () => {
   it('service worker template strictly limits scope and excludes non-GET and /ubus from caching', () => {
     const sw = readFileSync(join(here, '../../src/pwa/sw-template.js'), 'utf8')
     expect(sw).toContain("req.method !== 'GET'")
-    expect(sw).toContain('!inScope(url)')
-    expect(sw).toContain('!precacheUrls.has(key)')
+    expect(sw).toContain('url.origin !== origin')
+    expect(sw).toContain("url.pathname === '/'")
+    expect(sw).toContain('!precacheUrls.has(url.href)')
+    expect(sw).toContain("response.headers.get('X-MyWrt-Shell') === '1'")
+    expect(sw).toContain('self.registration.unregister()')
     expect(sw).not.toContain('cache.put(req') // never dynamically caches arbitrary fetch responses
   })
 

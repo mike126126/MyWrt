@@ -80,6 +80,10 @@ jobs:
           shellcheck -x install.sh backend/bin/mywrt-updater backend/bin/mywrt scripts/build/build-packages.sh
           sh -n install.sh
           sh -n backend/bin/mywrt-updater
+          node scripts/tests/test-root-response.cjs
+          node scripts/tests/test-theme-contract.cjs
+      - name: Native uHTTPd and UCI root lifecycle test
+        run: bash scripts/tests/test-native-root.sh
       - name: Download and verify OpenWrt SDK
         run: |
           mkdir -p /tmp/openwrt-sdk
