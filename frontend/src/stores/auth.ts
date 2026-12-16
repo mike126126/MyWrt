@@ -124,7 +124,7 @@ export const useAuthStore = defineStore('auth', () => {
       apiClient.setSession(null)
       apiClient.setSuspended(true)
       if (e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout')) markOffline()
-      else if (connectionState.value !== 'offline') connectionState.value = 'auth-required'
+      else if (epoch === generation) connectionState.value = 'auth-required'
       errorMessage.value = e instanceof ApiError && e.kind === 'auth' ? '用户名或密码错误' : describeError(e)
       return false
     } finally {

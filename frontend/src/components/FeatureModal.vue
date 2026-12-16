@@ -342,7 +342,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <!-- Native LuCI compatibility: original functionality, MyWrt theme. -->
         <template v-else-if="nativePath">
           <div class="banner">
-            <span>此功能可通过 OpenWrt 原生兼容页面使用，MyWrt 专用页面尚在开发。具体支持范围取决于固件、插件和账号权限。</span>
+            <span>可尝试打开相关 OpenWrt 原生兼容页面，MyWrt 专用页面尚在开发。具体功能范围取决于固件、插件和账号权限，兼容页面不等同于专用功能已完成。</span>
           </div>
         </template>
 
@@ -363,7 +363,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </div>
         </template>
         <div v-if="auth.canManage && !auth.isMockMode && nativePath" class="banner info" style="margin-top: 12px">
-          <span>原生功能入口（可能需要重新验证 LuCI 会话）</span>
+          <span>相关原生功能入口（可能需要重新验证 LuCI 会话）</span>
           <a :href="nativePath" class="link">打开兼容管理页面</a>
         </div>
       </template>
