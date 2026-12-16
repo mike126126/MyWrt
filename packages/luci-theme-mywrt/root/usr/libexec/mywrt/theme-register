@@ -28,7 +28,11 @@ preflight() {
 	index="$(get uhttpd.main.index_page)"
 	case "$index" in
 		"") [ ! -f "$STATE" ] || [ "$(cat "$STATE")" = absent ] || error 'Index recovery record conflicts with current settings.' ;;
-		index.html) [ ! -f "$STATE" ] || [ "$(cat "$STATE")" = index.html ] || error 'Index recovery record conflicts with current settings.' ;;
+		index.html)
+			if [ -f "$STATE" ]; then
+				case "$(cat "$STATE")" in index.html|index.html-list) ;; *) error 'Index recovery record conflicts with current settings.' ;; esac
+			fi
+			;;
 		"$INDEX") [ -f "$STATE" ] || error 'MyWrt index exists without a recovery record.' ;;
 		*) error 'Custom uHTTPd index detected; no configuration changed.' ;;
 	esac
@@ -40,7 +44,14 @@ attach_root() {
 	index="$(get uhttpd.main.index_page)"
 	if [ "$index" != "$INDEX" ]; then
 		mkdir -p "$ROOT/etc/mywrt"
-		printf '%s\n' "${index:-absent}" > "$STATE.tmp"
+		previous="${index:-absent}"
+		if [ "$index" = index.html ] && uci export uhttpd | awk '
+			$1 == "config" { active = ($2 == "uhttpd" && ($3 == "\047main\047" || $3 == "main")) }
+			active && $1 == "list" && $2 == "index_page" { found = 1 }
+			END { exit !found }'; then
+			previous=index.html-list
+		fi
+		printf '%s\n' "$previous" > "$STATE.tmp"
 		mv "$STATE.tmp" "$STATE"
 		uci set "uhttpd.main.index_page=$INDEX"
 		uci commit uhttpd
@@ -57,6 +68,10 @@ detach_root() {
 		case "$previous" in
 			absent) uci -q delete uhttpd.main.index_page ;;
 			index.html) uci set uhttpd.main.index_page=index.html ;;
+			index.html-list)
+				uci -q delete uhttpd.main.index_page
+				uci add_list uhttpd.main.index_page=index.html
+				;;
 			*) error 'Invalid index recovery record.' ;;
 		esac
 		uci commit uhttpd

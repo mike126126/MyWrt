@@ -22,7 +22,7 @@ getsrc uci 66127cd76c5d0bd46d5a90302cc6110f53a4e2f8
 getsrc uhttpd 93b05e0b65d91c23c5aa8fdde378df1f174ec71d
 build() {
   local name="$1"; shift
-  cmake -S "$work/src/$name" -B "$work/build-$name" -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_INSTALL_LIBDIR=lib "$@"
+  cmake -S "$work/src/$name" -B "$work/build-$name" -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_RPATH="$prefix/lib" "$@"
   cmake --build "$work/build-$name" --parallel 2
   cmake --install "$work/build-$name"
 }
@@ -61,7 +61,10 @@ printf 'native resource\n' > "$root/www/luci-static/native.txt"
 install -m 755 "$repo/packages/luci-theme-mywrt/integration/root-response.sh" "$root/usr/libexec/mywrt/root-response"
 install -m 755 "$repo/packages/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register" "$root/usr/libexec/mywrt/theme-register"
 # Relocate only fixed filesystem paths to the isolated test root, not request logic.
-sed "s@/usr/libexec/mywrt/root-response@$root/usr/libexec/mywrt/root-response@g; s@/www/luci-static/mywrt/index.html@$root/www/luci-static/mywrt/index.html@g" "$repo/packages/luci-theme-mywrt/root/www/cgi-bin/mywrt-root" > "$root/www/cgi-bin/mywrt-root"
+# uHTTPd clears the environment for CGI, so use a fixed test-only UCI wrapper.
+printf '#!/bin/sh\nexec "%s" -c "%s" -t "%s" "$@"\n' "$prefix/bin/uci" "$root/etc/config" "$work/uci-delta" > "$work/cgi-uci"
+chmod +x "$work/cgi-uci"
+sed "s@uci -q get@$work/cgi-uci -q get@g; s@/usr/libexec/mywrt/root-response@$root/usr/libexec/mywrt/root-response@g; s@/www/luci-static/mywrt/index.html@$root/www/luci-static/mywrt/index.html@g" "$repo/packages/luci-theme-mywrt/root/www/cgi-bin/mywrt-root" > "$root/www/cgi-bin/mywrt-root"
 chmod +x "$root/www/cgi-bin/mywrt-root"
 register="$root/usr/libexec/mywrt/theme-register"
 stock_hash="$(sha256sum "$root/www/index.html")"
@@ -103,6 +106,13 @@ uci commit uhttpd
 "$register" register
 "$register" unregister
 [[ "$(uci get uhttpd.main.index_page)" = index.html ]]
+uci -q delete uhttpd.main.index_page
+uci add_list uhttpd.main.index_page=index.html
+uci commit uhttpd
+"$register" register
+[[ "$(cat "$root/etc/mywrt/theme-root-index")" = index.html-list ]]
+"$register" unregister
+uci export uhttpd | grep -E "list index_page 'index.html'"
 uci set uhttpd.main.index_page=custom.html
 uci commit uhttpd
 if "$register" register; then echo 'Custom index should be refused' >&2; exit 1; fi

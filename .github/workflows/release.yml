@@ -83,7 +83,9 @@ jobs:
           node scripts/tests/test-root-response.cjs
           node scripts/tests/test-theme-contract.cjs
       - name: Native uHTTPd and UCI root lifecycle test
-        run: bash scripts/tests/test-native-root.sh
+        run: |
+          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev
+          bash scripts/tests/test-native-root.sh
       - name: Download and verify OpenWrt SDK
         run: |
           mkdir -p /tmp/openwrt-sdk
