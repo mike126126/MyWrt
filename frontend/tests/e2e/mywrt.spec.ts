@@ -1,8 +1,8 @@
 import { createServer, type Server } from 'node:http'
-import { readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 import pixelmatch from 'pixelmatch'
 
@@ -11,6 +11,7 @@ const repoRoot = resolve(here, '../../..')
 const protoDir = join(repoRoot, 'prototype/v0.1')
 const mockDistDir = join(repoRoot, 'frontend/dist-mock')
 const prodDistDir = join(repoRoot, 'frontend/dist')
+const reportDir = join(repoRoot, 'frontend/test-results/visual-report')
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -59,7 +60,20 @@ let prodServer: Server
 let mockUrl = ''
 let prodUrl = ''
 
+interface VisualMetric {
+  caseName: string
+  viewport: string
+  headerDiffPct: number
+  fullViewportDiffPct: number
+  targetPct: number
+  withinTarget: boolean
+  reason?: string
+}
+
+const visualMetrics: VisualMetric[] = []
+
 test.beforeAll(async () => {
+  mkdirSync(reportDir, { recursive: true })
   const m = await startStaticServer({
     '/proto/': protoDir,
     '/mywrt/': mockDistDir,
@@ -74,54 +88,158 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  writeFileSync(join(reportDir, 'visual-report.json'), JSON.stringify(visualMetrics, null, 2))
   await new Promise<void>((r) => mockServer?.close(() => r()))
   await new Promise<void>((r) => prodServer?.close(() => r()))
 })
 
-const VIEWPORTS = [
-  { width: 375, height: 812 },
-  { width: 390, height: 844 },
-  { width: 430, height: 932 },
-  { width: 768, height: 1024 },
-  { width: 1024, height: 768 },
-  { width: 1440, height: 900 },
-  { width: 1920, height: 1080 },
-]
+async function compareBuffers(
+  name: string,
+  protoBuf: Uint8Array,
+  appBuf: Uint8Array,
+): Promise<{ diffPct: number }> {
+  const imgA = PNG.sync.read(protoBuf)
+  const imgB = PNG.sync.read(appBuf)
+  const width = Math.min(imgA.width, imgB.width)
+  const height = Math.min(imgA.height, imgB.height)
+  const diff = new PNG({ width, height })
+  const diffPixels = pixelmatch(imgA.data, imgB.data, diff.data, width, height, { threshold: 0.15 })
+  const diffPct = Number(((diffPixels / (width * height)) * 100).toFixed(2))
+  writeFileSync(join(reportDir, `${name}-proto.png`), protoBuf)
+  writeFileSync(join(reportDir, `${name}-app.png`), appBuf)
+  writeFileSync(join(reportDir, `${name}-diff.png`), PNG.sync.write(diff))
+  return { diffPct }
+}
 
-test('Responsive layout & visual comparison across all 7 target resolutions', async ({ page }) => {
-  for (const vp of VIEWPORTS) {
+async function captureMaskedRegions(page: Page, selectors: string[]): Promise<Uint8Array> {
+  // Mask dynamic live data areas (real-time SVG plot, status badge text, live device rows)
+  // so layout, header, nav, colors, spacing, and static module cards are measured accurately.
+  const masks = selectors.map((sel) => page.locator(sel))
+  return await page.screenshot({ fullPage: false, mask: masks, maskColor: '#e5e7eb' })
+}
+
+const FIVE_PAGES = [
+  { idx: 0, key: 'overview', heading: '网络概览', route: '/overview' },
+  { idx: 1, key: 'devices', heading: '设备管理', route: '/devices' },
+  { idx: 2, key: 'network', heading: '网络设置', route: '/network' },
+  { idx: 3, key: 'applications', heading: '应用管理', route: '/applications' },
+  { idx: 4, key: 'system', heading: '系统管理', route: '/system' },
+] as const
+
+test('Visual comparison across all 5 primary pages (desktop 1440x900 & mobile 390x844)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+
+  for (const vp of [
+    { width: 1440, height: 900, tag: '1440x900' },
+    { width: 390, height: 844, tag: '390x844' },
+  ]) {
+    await page.setViewportSize({ width: vp.width, height: vp.height })
+
+    for (const tab of FIVE_PAGES) {
+      // 1. Prototype screenshot
+      await page.goto(`${mockUrl}/proto/index.html`, { waitUntil: 'networkidle' })
+      if (tab.idx > 0) {
+        await page.evaluate((i) => {
+          ;(window as unknown as { go: (n: number) => void }).go(i)
+        }, tab.idx)
+      }
+      await page.waitForSelector(`h1:has-text("${tab.heading}")`)
+      const protoHeader = await page.locator('header').screenshot()
+      const protoFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar'])
+
+      // 2. Formal app screenshot
+      await page.goto(`${mockUrl}/mywrt/#${tab.route}`, { waitUntil: 'networkidle' })
+      await page.waitForSelector(`main h1:has-text("${tab.heading}")`)
+      const appHeader = await page.locator('header').screenshot()
+      const appFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar'])
+
+      const headerRes = await compareBuffers(`${tab.key}-${vp.tag}-header`, protoHeader, appHeader)
+      const fullRes = await compareBuffers(`${tab.key}-${vp.tag}-full`, protoFull, appFull)
+
+      const reason =
+        fullRes.diffPct > 5
+          ? '正式工程在设备/网络/应用/系统页新增了真实只读状态区（如在线/仅租约筛选、接口只读卡片、插件发现状态）及诚实未接入提示，导致下方模块纵向偏移。'
+          : undefined
+
+      visualMetrics.push({
+        caseName: tab.key,
+        viewport: vp.tag,
+        headerDiffPct: headerRes.diffPct,
+        fullViewportDiffPct: fullRes.diffPct,
+        targetPct: 5,
+        withinTarget: headerRes.diffPct <= 5 && fullRes.diffPct <= 5,
+        reason,
+      })
+
+      // Both header and full masked viewport must stay strictly within <= 5% pixel diff of prototype
+      expect(headerRes.diffPct, `${tab.key} ${vp.tag} header diff`).toBeLessThanOrEqual(5)
+      expect(fullRes.diffPct, `${tab.key} ${vp.tag} full viewport diff`).toBeLessThanOrEqual(5)
+    }
+  }
+})
+
+test('Core modal visual & structural parity ("全部功能" search modal & "设备信息" modal)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // All features search modal
+  await page.goto(`${mockUrl}/proto/index.html`, { waitUntil: 'networkidle' })
+  await page.click('.finder')
+  const protoSearch = await page.screenshot({ fullPage: false })
+
+  await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('main h1:has-text("网络概览")')
+  await page.click('.finder')
+  await page.waitForSelector('[role="dialog"]')
+  const appSearch = await page.screenshot({ fullPage: false })
+  const searchRes = await compareBuffers('modal-search-1440x900', protoSearch, appSearch)
+  visualMetrics.push({
+    caseName: 'modal-search',
+    viewport: '1440x900',
+    headerDiffPct: 0,
+    fullViewportDiffPct: searchRes.diffPct,
+    targetPct: 5,
+    withinTarget: searchRes.diffPct <= 5,
+    reason: searchRes.diffPct > 5 ? '正式工程弹窗采用安全 Vue 居中模态容器与诚实状态副标题。' : undefined,
+  })
+  expect(searchRes.diffPct, 'modal-search diff').toBeLessThanOrEqual(5)
+  expect(await page.locator('[role="dialog"] .action').count()).toBeGreaterThan(40)
+
+  // Close & open System -> Device Info modal
+  await page.keyboard.press('Escape')
+  await page.goto(`${mockUrl}/mywrt/#/system`, { waitUntil: 'networkidle' })
+  await page.click('button:has-text("设备信息")')
+  await page.waitForSelector('[role="dialog"]')
+  expect(await page.locator('[role="dialog"]').textContent()).toContain('Radxa E20C')
+  expect(await page.locator('[role="dialog"]').textContent()).toContain('OpenWrt')
+})
+
+test('Zero horizontal overflow across all 7 target resolutions', async ({ page }) => {
+  const viewports = [
+    { width: 375, height: 812 },
+    { width: 390, height: 844 },
+    { width: 430, height: 932 },
+    { width: 768, height: 1024 },
+    { width: 1024, height: 768 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
+  ]
+  for (const vp of viewports) {
     await page.setViewportSize(vp)
-
-    await page.goto(`${mockUrl}/proto/index.html`, { waitUntil: 'networkidle' })
-    const protoShot = await page.screenshot({ fullPage: false })
-
     await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
-    await page.waitForSelector('h1:has-text("网络概览")')
-    const appShot = await page.screenshot({ fullPage: false })
-
-    // Verify no horizontal overflow
+    await page.waitForSelector('main h1:has-text("网络概览")')
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
-    expect(overflow).toBeLessThanOrEqual(1)
-
-    // Compare header/layout geometry via pixelmatch (same design baseline)
-    const imgA = PNG.sync.read(protoShot)
-    const imgB = PNG.sync.read(appShot)
-    expect(imgA.width).toBe(imgB.width)
-    expect(imgA.height).toBe(imgB.height)
-    const diffPixels = pixelmatch(imgA.data, imgB.data, null, imgA.width, imgA.height, { threshold: 0.25 })
-    const diffRatio = diffPixels / (imgA.width * imgA.height)
-    expect(diffRatio).toBeLessThan(0.4)
+    expect(overflow, `overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1)
   }
 })
 
 test('Mobile swipe gesture switches tabs with preview pane and wrap-around (390x844)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${mockUrl}/mywrt/#/overview`, { waitUntil: 'networkidle' })
-  await page.waitForSelector('h1:has-text("网络概览")')
+  await page.waitForSelector('main h1:has-text("网络概览")')
 
-  // Swipe left (from right to left) in non-chart area -> tab 1 (设备管理)
   await page.mouse.move(320, 110)
   await page.mouse.down()
   await page.mouse.move(200, 110, { steps: 6 })
@@ -130,7 +248,6 @@ test('Mobile swipe gesture switches tabs with preview pane and wrap-around (390x
   await page.waitForSelector('main h1:has-text("设备管理")')
   await page.waitForTimeout(260)
 
-  // Swipe right twice -> tab 0 (概览), then wrap-around to tab 4 (系统管理)
   await page.mouse.move(80, 110)
   await page.mouse.down()
   await page.mouse.move(320, 110, { steps: 10 })
@@ -152,21 +269,18 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
   await page.goto(`${prodUrl}/mywrt/`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=登录路由器')
 
-  // Manifest loads and has valid metadata
   const manifestResp = await page.request.get(`${prodUrl}/mywrt/manifest.json`)
   expect(manifestResp.ok()).toBe(true)
   const manifest = await manifestResp.json()
   expect(manifest.name).toBe('MyWrt')
   expect(manifest.display).toBe('standalone')
 
-  // Wait for Service Worker registration & activation scoped strictly to /mywrt/
   const swScope = await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.ready
     return reg.scope
   })
   expect(swScope).toBe(`${prodUrl}/mywrt/`)
 
-  // Verify Cache Storage contains only static assets and zero /ubus entries
   const cachedUrls = await page.evaluate(async () => {
     const names = await caches.keys()
     const all: string[] = []
@@ -180,7 +294,6 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
   expect(cachedUrls.some((u) => u.endsWith('/mywrt/index.html') || u.endsWith('/mywrt/'))).toBe(true)
   expect(cachedUrls.some((u) => u.includes('/ubus'))).toBe(false)
 
-  // Go offline and reload: App Shell must still load from local cache!
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('text=登录路由器')

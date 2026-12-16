@@ -84,19 +84,19 @@ section() {
 	fi
 
 	section "6. UCI Config Names Only (No Values Exported)"
-	ls -1 /etc/config 2>/dev/null | sort || true
+	find /etc/config -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
 
 	section "7. LuCI Menu & Plugin Type (JS vs Lua)"
 	printf 'JS menu.d entries:\n'
-	ls -1 /usr/share/luci/menu.d 2>/dev/null | sort || true
+	find /usr/share/luci/menu.d -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
 	printf '\nLegacy Lua controllers:\n'
 	find /usr/lib/lua/luci/controller -type f 2>/dev/null | sort || true
 
 	section "8. rpcd ACL & ucode Plugin Directory Listing"
 	printf 'rpcd acl.d:\n'
-	ls -1 /usr/share/rpcd/acl.d 2>/dev/null | sort || true
+	find /usr/share/rpcd/acl.d -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
 	printf '\nrpcd ucode:\n'
-	ls -1 /usr/share/rpcd/ucode 2>/dev/null | sort || true
+	find /usr/share/rpcd/ucode -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
 
 	section "9. Third-Party Applications Discovery"
 	if command -v apk >/dev/null 2>&1; then
@@ -109,7 +109,7 @@ section() {
 	if command -v ip >/dev/null 2>&1; then
 		ip -o link show 2>/dev/null | awk -F': ' '{print $1": "$2}' || true
 	fi
-	printf 'Wi-Fi PHYs (/sys/class/ieee80211): %s\n' "$(ls -1 /sys/class/ieee80211 2>/dev/null | tr '\n' ' ' || echo none)"
+	printf 'Wi-Fi PHYs (/sys/class/ieee80211): %s\n' "$(find /sys/class/ieee80211 -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | tr '\n' ' ' || echo none)"
 	if command -v nft >/dev/null 2>&1; then
 		printf 'Firewall backend: nftables (fw4)\n'
 	elif command -v iptables >/dev/null 2>&1; then

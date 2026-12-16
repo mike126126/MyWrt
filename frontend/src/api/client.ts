@@ -16,14 +16,36 @@ export interface ApiClientListeners {
 }
 
 /**
+ * Exact session verification outcomes grounded in OpenWrt rpcd `session.c`:
+ * - `valid`: session exists on rpcd AND holds the checked permission (`access === true`)
+ * - `expired`: session existed locally, but rpcd reports `NOT_FOUND` (status 4) / `-32001` or local TTL elapsed
+ * - `invalid`: no active session or anonymous SID (`00000000000000000000000000000000`)
+ * - `permission-denied`: session IS valid on rpcd, but ACL denies the requested object/function (`access === false`)
+ * - `network-error`: router unreachable or request timed out
+ * - `rpc-error`: malformed response or unexpected ubus/JSON-RPC failure
+ */
+export type SessionVerificationStatus =
+  | 'valid'
+  | 'expired'
+  | 'invalid'
+  | 'permission-denied'
+  | 'network-error'
+  | 'rpc-error'
+
+export interface SessionVerificationResult {
+  status: SessionVerificationStatus
+  error?: ApiError
+}
+
+/**
  * Unified MyWrt API client.
  *
  * Security invariants:
  * - Session ID lives in memory only (never localStorage, IndexedDB, or SW cache).
  * - Never auto-retries mutating (write) calls.
- * - Refines uHTTPd `-32002 Access denied` into `auth` vs `permission` by checking
- *   `session.access` so expired sessions reliably redirect to login while genuine
- *   ACL denials show a permission-denied state.
+ * - Refines uHTTPd `-32002 Access denied` into `auth` vs `permission` by probing
+ *   `session.access({})` (which per `rpcd/session.c` returns `UBUS_STATUS_NOT_FOUND`
+ *   when the session is expired/missing, and returns the ACL table when valid).
  */
 export class ApiClient {
   private session: SessionInfo | null = null
@@ -46,6 +68,7 @@ export class ApiClient {
 
   get isAuthenticated(): boolean {
     if (!this.session) return false
+    if (this.session.sid === ANONYMOUS_SID) return false
     if (Date.now() >= this.session.expiresAt) return false
     return true
   }
@@ -102,41 +125,91 @@ export class ApiClient {
     }
   }
 
-  async verifySession(): Promise<boolean> {
-    if (!this.session) return false
+  /**
+   * Verify both that the current session is alive on rpcd AND that it has
+   * access to the requested baseline object/function (default: `system.board`).
+   * Never treats `{ access: false }` as valid, and never misclassifies a genuine
+   * ACL denial on a live session as an expired login.
+   */
+  async verifySession(
+    requiredScope = 'ubus',
+    requiredObject = 'system',
+    requiredFunction = 'board',
+  ): Promise<SessionVerificationResult> {
+    if (!this.session || !this.session.sid || this.session.sid === ANONYMOUS_SID) {
+      return { status: 'invalid' }
+    }
+    if (Date.now() >= this.session.expiresAt) {
+      this.handleSessionExpired()
+      return { status: 'expired' }
+    }
+
     try {
-      const res = await this.transport.call<{ access?: boolean }>(
+      const res = await this.transport.call<{ access?: unknown }>(
         this.session.sid,
         'session',
         'access',
-        { scope: 'ubus', object: 'system', function: 'board' },
+        { scope: requiredScope, object: requiredObject, function: requiredFunction },
         { timeout: 5000 },
       )
       this.markOnline()
-      return Boolean(res && typeof res.access === 'boolean')
+
+      if (!res || typeof res.access !== 'boolean') {
+        return {
+          status: 'rpc-error',
+          error: new ApiError('invalid', 'session.access 响应缺少布尔值 access 字段'),
+        }
+      }
+      if (res.access === true) {
+        return { status: 'valid' }
+      }
+      // Per rpcd/session.c: if session.access returned `{ access: false }` (status 0),
+      // `rpc_session_get(sid)` succeeded — so the session IS alive, but ACL denies this method.
+      return { status: 'permission-denied' }
     } catch (e) {
-      if (e instanceof ApiError && (e.kind === 'auth' || e.kind === 'permission')) {
+      if (!(e instanceof ApiError)) {
+        return { status: 'rpc-error', error: new ApiError('server', '会话校验异常') }
+      }
+      if (e.kind === 'auth' || e.kind === 'not-found' || e.code === -32001 || e.code === 4) {
+        // Per rpcd/session.c line 638: `if (!ses) return UBUS_STATUS_NOT_FOUND;`
         this.handleSessionExpired()
-        return false
+        return { status: 'expired', error: e }
       }
-      if (e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout')) {
+      if (e.kind === 'permission') {
+        // uHTTPd may reject the call itself with -32002 if session is gone or ACL denies session.access
+        const alive = await this.probeSessionAlive()
+        if (alive === 'expired') {
+          this.handleSessionExpired()
+          return { status: 'expired', error: e }
+        }
+        if (alive === 'network-error') {
+          this.markOffline()
+          return { status: 'network-error', error: e }
+        }
+        if (alive === 'valid') {
+          return { status: 'permission-denied', error: e }
+        }
+        return { status: 'rpc-error', error: e }
+      }
+      if (e.kind === 'network' || e.kind === 'timeout') {
         this.markOffline()
+        return { status: 'network-error', error: e }
       }
-      return false
+      return { status: 'rpc-error', error: e }
     }
   }
 
   async checkAccess(scope: string, object: string, fn: string): Promise<boolean> {
     const sid = this.session?.sid ?? ANONYMOUS_SID
     try {
-      const res = await this.transport.call<{ access?: boolean }>(
+      const res = await this.transport.call<{ access?: unknown }>(
         sid,
         'session',
         'access',
         { scope, object, function: fn },
         { timeout: 5000 },
       )
-      return Boolean(res.access)
+      return res?.access === true
     } catch {
       return false
     }
@@ -152,9 +225,14 @@ export class ApiClient {
     args: Record<string, unknown> = {},
     opts: RpcCallOptions = {},
   ): Promise<T> {
-    if (!this.session) {
+    if (!this.session || this.session.sid === ANONYMOUS_SID) {
       throw new ApiError('auth', '请先登录路由器')
     }
+    if (Date.now() >= this.session.expiresAt) {
+      this.handleSessionExpired()
+      throw new ApiError('auth', '登录会话已过期，请重新登录', { code: -32001 })
+    }
+
     const maxAttempts = opts.readonly ? 1 + (opts.retries ?? 1) : 1
     let lastError: unknown = null
 
@@ -174,11 +252,16 @@ export class ApiClient {
 
         if (err.kind === 'permission' && err.code === -32002) {
           // uHTTPd returns -32002 both for expired sessions and real ACL denials.
-          // Probe session validity once so expired sessions cleanly return `auth`.
-          const stillValid = await this.probeSessionAlive()
-          if (!stillValid) {
+          // Probe session validity via `session.access({})` so expired sessions
+          // cleanly return `auth` while real ACL denials preserve `permission`.
+          const alive = await this.probeSessionAlive()
+          if (alive === 'expired') {
             this.handleSessionExpired()
             throw new ApiError('auth', '登录会话已过期，请重新登录', { code: -32001, target: err.target })
+          }
+          if (alive === 'network-error') {
+            this.markOffline()
+            throw new ApiError('network', '无法连接路由器', { target: err.target })
           }
           throw err
         }
@@ -217,23 +300,34 @@ export class ApiClient {
     return this.call<T>(object, method, args, { ...opts, readonly: false, retries: 0 })
   }
 
-  private async probeSessionAlive(): Promise<boolean> {
-    if (!this.session) return false
+  /**
+   * Probes whether the active session ID still exists in rpcd without assuming
+   * any specific ACL grant: `session.access({})` dumps the session's ACL object
+   * if alive, or returns `UBUS_STATUS_NOT_FOUND` (4) / `-32001` if expired.
+   */
+  async probeSessionAlive(): Promise<'valid' | 'expired' | 'network-error' | 'rpc-error'> {
+    if (!this.session || this.session.sid === ANONYMOUS_SID) return 'expired'
     try {
-      await this.transport.call(
+      const res = await this.transport.call<Record<string, unknown>>(
         this.session.sid,
         'session',
         'access',
-        { scope: 'ubus', object: 'session', function: 'access' },
+        {},
         { timeout: 3000 },
       )
-      return true
-    } catch (e) {
-      if (e instanceof ApiError && (e.kind === 'auth' || e.kind === 'not-found' || e.code === -32001)) {
-        return false
+      if (res && typeof res === 'object') {
+        return 'valid'
       }
-      // Network error during probe: do not prematurely destroy session
-      return true
+      return 'rpc-error'
+    } catch (e) {
+      if (!(e instanceof ApiError)) return 'rpc-error'
+      if (e.kind === 'auth' || e.kind === 'not-found' || e.code === -32001 || e.code === 4) {
+        return 'expired'
+      }
+      if (e.kind === 'network' || e.kind === 'timeout') {
+        return 'network-error'
+      }
+      return 'rpc-error'
     }
   }
 

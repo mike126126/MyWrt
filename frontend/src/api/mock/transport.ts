@@ -60,9 +60,15 @@ export function createMockTransport(): Transport {
 
       if (object === 'session' && method === 'access') {
         if (sid === ANONYMOUS_SID) {
-          return { access: false } as T
+          return (args.object && args.function ? { access: false } : {}) as T
         }
-        return { access: sid === MOCK_SID } as T
+        if (sid !== MOCK_SID) {
+          throw new ApiError('not-found', '会话不存在', { code: 4, target })
+        }
+        if (args.object && args.function) {
+          return { access: true } as T
+        }
+        return { ubus: { '*': ['*'] } } as T
       }
 
       if (sid !== MOCK_SID) {
