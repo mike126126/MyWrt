@@ -2,9 +2,6 @@
  * Exact SVG icon paths copied from prototype/v0.1/index.html.
  * Do not redesign or alter icon strokes/paths.
  */
-export const BRAND_LOGO_PATH =
-  'M4 34V15L20 31L36 15V34M10 9Q20 1 30 9M15 15Q20 11 25 15M20 20h0'
-
 export const ICON_PATHS: readonly string[] = [
   // 0: 概览
   'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',

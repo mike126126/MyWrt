@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { BRAND_LOGO_PATH, ICON_PATHS } from '@/utils/icons'
+import { ICON_PATHS } from '@/utils/icons'
+
+const logoUrl = `${import.meta.env.BASE_URL}icons/logo.svg`
 
 const props = withDefaults(
   defineProps<{
@@ -14,18 +16,15 @@ const props = withDefaults(
 </script>
 
 <template>
-  <svg
+  <img
     v-if="props.logo"
-    viewBox="0 0 40 40"
-    fill="none"
-    stroke="#2165f5"
-    stroke-width="4.3"
-    stroke-linecap="round"
-    stroke-linejoin="round"
+    :src="logoUrl"
+    class="mywrt-brand-logo"
+    width="39"
+    height="39"
+    alt=""
     aria-hidden="true"
-  >
-    <path :d="BRAND_LOGO_PATH" />
-  </svg>
+  />
   <svg
     v-else
     viewBox="0 0 24 24"

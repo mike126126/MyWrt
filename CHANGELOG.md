@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.6] - 2026-12-16 (development, not released)
 
+- Replace the old blue mark in the production UI, login, offline page, favicon and PWA icons with the user-provided monochrome brand derivative. Preserve the prototype and add per-viewport and maskable safe-zone checks.
+
 - Correct the product contract: the selected MyWrt theme must directly serve the router root URL, share a single responsive UI and PWA start URL across platforms, and use MyWrt-owned compatibility templates. Add an isolated root-response implementation and tests; package integration and root-scope PWA migration remain pending.
 
 ## [0.1.0-alpha.1-test.5] - 2026-12-16 (development, pending acceptance)

@@ -144,14 +144,21 @@ test('Visual comparison across all 5 primary pages (desktop 1440x900 & mobile 39
         }, tab.idx)
       }
       await page.waitForSelector(`h1:has-text("${tab.heading}")`)
-      const protoHeader = await page.locator('header').screenshot()
-      const protoFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar'])
+      // Brand replacement is explicitly approved; keep comparison of all other layout pixels.
+      const protoHeader = await page.locator('header').screenshot({ mask: [page.locator('header .brand svg')], maskColor: '#e5e7eb' })
+      const protoFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar', 'header .brand svg, header .mywrt-brand-logo'])
 
       // 2. Formal app screenshot
       await page.goto(`${mockUrl}/mywrt/#${tab.route}`, { waitUntil: 'networkidle' })
       await page.waitForSelector(`main h1:has-text("${tab.heading}")`)
-      const appHeader = await page.locator('header').screenshot()
-      const appFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar'])
+      const appHeader = await page.locator('header').screenshot({ mask: [page.locator('header .mywrt-brand-logo')], maskColor: '#e5e7eb' })
+      const mark = page.locator('header .mywrt-brand-logo')
+      await expect(mark).toBeVisible()
+      expect(await mark.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.naturalWidth === el.naturalHeight)).toBe(true)
+      const bounds = await mark.boundingBox()
+      expect(bounds?.width).toBe(vp.width <= 760 ? 34 : 39)
+      expect(bounds?.height).toBe(bounds?.width)
+      const appFull = await captureMaskedRegions(page, ['.plot', '.metrics', '.rings', '.good', '.status-dot', '.note', '.avatar', 'header .brand svg, header .mywrt-brand-logo'])
 
       const headerRes = await compareBuffers(`${tab.key}-${vp.tag}-header`, protoHeader, appHeader)
       const fullRes = await compareBuffers(`${tab.key}-${vp.tag}-full`, protoFull, appFull)
@@ -283,6 +290,14 @@ test('Production PWA: manifest, scoped Service Worker, local-first offline App S
   const manifest = await manifestResp.json()
   expect(manifest.name).toBe('MyWrt')
   expect(manifest.display).toBe('standalone')
+  const loginMark = page.locator('.login-card .mywrt-brand-logo')
+  await expect(loginMark).toBeVisible()
+  expect(await loginMark.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === el.naturalHeight && el.naturalWidth > 0)).toBe(true)
+  expect(manifest.icons.some((i: { src: string; sizes: string; purpose: string }) => i.sizes === '512x512' && i.purpose === 'maskable')).toBe(true)
+  for (const icon of manifest.icons) {
+    const result = await page.request.get(new URL(icon.src, `${prodUrl}/mywrt/manifest.json`).href)
+    expect(result.ok()).toBe(true)
+  }
 
   const swScope = await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.ready

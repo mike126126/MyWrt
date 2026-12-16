@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PNG } from 'pngjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const dist = join(root, '..', 'dist')
@@ -30,6 +31,27 @@ for (const rel of required) {
     process.exit(1)
   }
 }
+
+// Verify actual built icons, dimensions, opacity, color and maskable safe zone.
+const iconSizes = {"favicon-16.png":16,"favicon-32.png":32,"icon-192.png":192,"icon-512.png":512,"maskable-512.png":512,"apple-touch-icon-180.png":180}
+for (const [name, size] of Object.entries(iconSizes)) {
+  const png = PNG.sync.read(readFileSync(join(dist, 'icons', name)))
+  if (png.width !== size || png.height !== size) throw new Error('Icon dimensions: ' + name)
+  let white = 0
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4
+    if (png.data[i+3] !== 255) throw new Error('Icon must be opaque: ' + name)
+    if (png.data[i] > 140 && png.data[i+1] > 140 && png.data[i+2] > 140) {
+      white++
+      if (name.startsWith('maskable') && Math.hypot(x+.5-size/2,y+.5-size/2) > size*.4)
+        throw new Error('Maskable logo outside safe zone')
+    }
+  }
+  if (white < size*size*.04) throw new Error('Missing visible logo: ' + name)
+  if (Math.max(Math.abs(png.data[0]-29),Math.abs(png.data[1]-30),Math.abs(png.data[2]-34)) > 3)
+    throw new Error('Wrong approved background: ' + name)
+}
+console.log('Approved logo PNG sizes and maskable safe zone: PASS')
 
 // Security/isolation check: production bundle must NEVER contain mock transport markers
 const forbiddenMarkers = ['mock-session-00000000000000000000', 'Synology NAS', '小米空调']
