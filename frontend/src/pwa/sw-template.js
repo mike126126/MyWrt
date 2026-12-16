@@ -48,11 +48,17 @@ async function rootNavigation(req) {
   // Verify current UCI theme on every online root navigation. A stale worker must
   // never replace another theme's homepage. Only immutable shell/assets are cached.
   let response
+  // A reachable network does not imply a reachable router. Bound the wait
+  // rather than allowing a dead LAN/VPN route to block standalone startup.
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 2500)
   try {
-    response = await fetch(req, { cache: 'no-store' })
+    response = await fetch(req, { cache: 'no-store', signal: ctrl.signal })
   } catch {
     const cache = await caches.open(CACHE_NAME)
     return (await cache.match(shellUrl)) || (await cache.match(offlineUrl)) || Response.error()
+  } finally {
+    clearTimeout(timer)
   }
   if (response.ok && response.headers.get('X-MyWrt-Shell') === '1') {
     const cache = await caches.open(CACHE_NAME)

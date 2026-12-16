@@ -11,6 +11,9 @@ export type FeatureMode =
   | 'wireless'
   | 'installed'
   | 'panel'
+  | 'traffic'
+  | 'connections'
+  | 'logs'
   | 'planned-readonly'
   | 'planned-write'
 
@@ -108,10 +111,10 @@ function buildGroup(
  */
 export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(0, '流量与会话', 13, 0, [
-    ['traffic', '流量统计', '今日流量、历史趋势与上下行分布', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
+    ['traffic', '流量统计', '接口累计流量与本次连接实时采样', 'traffic', 'available'],
     ['ranking', '终端排行', '按设备查看流量占用', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
     ['category', '应用分类统计', '视频、游戏、办公等流量占比', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.5'],
-    ['sessions', '全局会话数', '连接总数与协议分布', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
+    ['sessions', '全局会话数', '内核连接跟踪总数与容量', 'connections', 'available'],
     ['peruser', '用户会话', '活跃连接、历史会话与终端详情', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
     ['panel', '仪表盘设置', '调整概览卡片的显示与隐藏', 'panel', 'available'],
   ]),
@@ -186,7 +189,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(4, '文件与维护', 7, 1, [
     ['harbor', '文件管理', 'Harbor File · 浏览目录与预览文件', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.6'],
     ['disk', '存储与挂载', '查看分区使用情况', 'disk', 'available'],
-    ['logs', '系统日志', '系统、内核与服务事件', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
     ['backup', '备份与恢复', '备份与恢复路由器配置', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['firmware', '固件升级', '检查并刷写 OpenWrt 固件（独立于 MyWrt 升级）', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['restart', '重启路由器', '安全确认后重新启动系统', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],

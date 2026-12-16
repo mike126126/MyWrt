@@ -6,8 +6,11 @@
 				"mywrt": [
 					"capabilities",
 					"clients",
+					"connection_counts",
+					"menu_paths",
 					"packages",
 					"status",
+					"system_logs",
 					"version"
 				],
 				"mywrt.update": [

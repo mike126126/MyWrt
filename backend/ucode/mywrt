@@ -205,7 +205,55 @@ function readPackages() {
 	return { package_manager: pm, packages: pkgs };
 }
 
+// Only fixed kernel paths; no user-provided path or command.
+function readKernelCount(path) {
+	const value = trim(readfile(path) || '');
+	return match(value, /^[0-9]+$/) ? int(value) : null;
+}
+
+function readMenuPaths() {
+	const paths = {};
+	for (let file in glob('/usr/share/luci/menu.d/*.json') || []) {
+		try {
+			const menu = json(readfile(file) || '{}');
+			if (type(menu) != 'object')
+				continue;
+			for (let path in keys(menu)) {
+				if (match(path, /^admin\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/))
+					paths['/cgi-bin/luci/' + path] = true;
+			}
+		} catch (e) {
+			// Ignore malformed third-party menu metadata.
+		}
+	}
+	return keys(paths);
+}
+
 const coreMethods = {
+	connection_counts: {
+		call: function() {
+			return {
+				count: readKernelCount('/proc/sys/net/netfilter/nf_conntrack_count'),
+				max: readKernelCount('/proc/sys/net/netfilter/nf_conntrack_max')
+			};
+		}
+	},
+	menu_paths: {
+		call: function() {
+			return { paths: readMenuPaths() };
+		}
+	},
+	system_logs: {
+		call: function() {
+			// Fixed bounded command, no input, no arbitrary file access.
+			const fd = popen('/sbin/logread -l 200 2>/dev/null | tail -c 65536', 'r');
+			if (!fd)
+				return { available: false, text: '' };
+			const output = fd.read('all') || '';
+			fd.close();
+			return { available: length(output) > 0, text: output };
+		}
+	},
 	capabilities: {
 		call: function() {
 			const osr = readOsRelease();

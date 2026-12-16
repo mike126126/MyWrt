@@ -283,16 +283,29 @@ export function createApiModules(client: ApiClient) {
       packageManager: string
       packageQuerySupported: boolean
     }> {
-      const [pkgResult, initList] = await Promise.all([
+      const [pkgResult, initList, menu] = await Promise.all([
         packages.listInstalled(signal),
         tryCall<Record<string, { enabled?: boolean; running?: boolean }>>('luci', 'getInitList', {}, signal),
+        tryCall<{ paths?: string[] }>('mywrt', 'menu_paths', {}, signal),
       ])
       return {
-        apps: discoverApplications(pkgResult.packages, initList ?? {}),
+        apps: discoverApplications(pkgResult.packages, initList ?? {}, Array.isArray(menu?.paths) ? menu.paths : []),
         installedPackages: pkgResult.packages,
         packageManager: pkgResult.packageManager,
         packageQuerySupported: pkgResult.supported,
       }
+    },
+  }
+
+  const telemetry = {
+    async connectionCounts(signal?: AbortSignal): Promise<{ count: number | null; max: number | null }> {
+      const res = await client.callRead<{ count?: unknown; max?: unknown }>('mywrt', 'connection_counts', {}, { signal })
+      const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null
+      return { count: count(res.count), max: count(res.max) }
+    },
+    async systemLogs(signal?: AbortSignal): Promise<{ available: boolean; text: string }> {
+      const res = await client.callRead<{ available?: unknown; text?: unknown }>('mywrt', 'system_logs', {}, { signal })
+      return { available: res.available === true, text: typeof res.text === 'string' ? res.text.slice(-65536) : '' }
     },
   }
 
@@ -481,6 +494,7 @@ export function createApiModules(client: ApiClient) {
     applications,
     packages,
     diagnostics,
+    telemetry,
     updates,
   }
 }

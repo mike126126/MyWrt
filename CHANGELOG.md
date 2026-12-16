@@ -2,7 +2,11 @@
 
 All notable changes to MyWrt are documented in this file.
 
-## [0.1.0-alpha.1-test.7] - development, not released
+## [0.1.0-alpha.1-test.8] - development, not released
+
+- Bound root navigation timeout; detect actual native plugin menu paths; add authenticated conntrack capacity, live interface traffic and bounded system log views. Preserve native LuCI configuration confirmations; dedicated writes and historical/per-device accounting remain pending.
+
+## [0.1.0-alpha.1-test.7] - released pre-release
 
 - Separate local App Shell access from live router authentication; keep the full responsive UI on offline cold starts, verify reachability and any surviving session on reconnection, and request reauthentication within the app without persisting credentials or router data.
 - Pause RPC operations when disconnected and invalidate stale telemetry results; represent missing device and application data explicitly.

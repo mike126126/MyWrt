@@ -44,6 +44,7 @@ const discoveredMissing = computed(() =>
             {{ app.running === true ? '运行中' : app.running === false ? '未启动' : '已安装' }}
           </span>
           <a v-if="auth.canManage && !auth.isMockMode && safeNativePluginPath(app.luciPath)" :href="safeNativePluginPath(app.luciPath)" class="link">管理</a>
+          <small v-else-if="auth.canManage && !auth.isMockMode">未检测到对应管理菜单</small>
         </div>
       </div>
     </div>

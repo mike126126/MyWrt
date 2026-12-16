@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import OnlineUpgradeView from './OnlineUpgradeView.vue'
+import RouterTelemetryView from './RouterTelemetryView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
-import { nativeFeaturePath } from '@/features/native-compat'
+import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
 import { pwaState, applyPwaUpdate, promptPwaInstall } from '@/pwa/register'
 import { useAuthStore } from '@/stores/auth'
 import { useRouterDataStore } from '@/stores/routerData'
@@ -24,7 +25,9 @@ const activeFeature = computed(() =>
   ui.modal.kind === 'feature' ? FEATURE_BY_ID[ui.modal.featureId] ?? null : null,
 )
 
-const nativePath = computed(() => activeFeature.value ? nativeFeaturePath(activeFeature.value.id) : undefined)
+const nativePath = computed(() => activeFeature.value
+  ? pluginFeaturePath(activeFeature.value.id, data.applications) ?? nativeFeaturePath(activeFeature.value.id)
+  : undefined)
 
 const modalTitle = computed(() => {
   if (ui.modal.kind === 'feature') return activeFeature.value?.name ?? '功能详情'
@@ -153,7 +156,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <span>{{ ui.modal.device.sources.join(', ') || '无' }}</span>
         </div>
         <div class="banner" style="margin-top: 16px">
-          <span>固定 IP、暂停上网、应用过滤与时段控制涉及真实防火墙/DHCP 写入，将在 v0.1.0-alpha.3 安全验收后开放。</span>
+          <span>固定 IP、暂停上网与应用过滤使用原生兼容配置，具体规则由固件和已安装插件提供。MyWrt 专用写入流程仍待验收。</span>
+        </div>
+        <div v-if="auth.canManage && !auth.isMockMode" class="row" style="flex-wrap: wrap; gap: 10px; margin-top: 12px">
+          <a class="link" href="/cgi-bin/luci/admin/network/dhcp">静态 IP 分配</a>
+          <a class="link" href="/cgi-bin/luci/admin/network/firewall/rules">通信规则（禁网）</a>
+          <a v-if="pluginFeaturePath('appfilter', data.applications)" :href="pluginFeaturePath('appfilter', data.applications)" class="link">应用过滤</a>
         </div>
       </template>
 
@@ -235,6 +243,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
             <span>{{ auth.connectionState === 'offline' ? '离线 · 连接路由器后可使用此功能' : '连接并验证身份后可使用此功能' }}</span>
           </div>
         </template>
+
+        <RouterTelemetryView v-else-if="activeFeature.mode === 'traffic' || activeFeature.mode === 'connections' || activeFeature.mode === 'logs'" :key="activeFeature.mode" :mode="activeFeature.mode" />
 
         <!-- System device info -->
         <template v-else-if="activeFeature.mode === 'info'">

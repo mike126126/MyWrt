@@ -349,6 +349,7 @@ export function mergeClientDevices(input: {
 export function discoverApplications(
   installedPackages: InstalledPackage[],
   initStatus: Record<string, { enabled?: boolean; running?: boolean }> = {},
+  menuPaths: string[] = [],
 ): DiscoveredApplication[] {
   const pkgMap = new Map<string, string>()
   for (const p of installedPackages) {
@@ -372,7 +373,7 @@ export function discoverApplications(
       for (const initName of entry.initScripts) {
         const st = initStatus[initName]
         if (st) {
-          running = typeof st.running === 'boolean' ? st.running : Boolean(st.enabled)
+          running = typeof st.running === 'boolean' ? st.running : null
           break
         }
       }
@@ -388,7 +389,7 @@ export function discoverApplications(
       adapterMode: entry.adapterMode as DiscoveredApplication['adapterMode'],
       status: matchedPkg ? 'available' : 'not-installed',
       running,
-      luciPath: entry.luciPath,
+      luciPath: matchedPkg && menuPaths.includes(entry.luciPath) ? entry.luciPath : undefined,
       iconIndex: entry.iconIndex,
     }
   })

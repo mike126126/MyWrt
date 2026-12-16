@@ -1,3 +1,5 @@
+import type { DiscoveredApplication } from '@/types/models'
+
 // Candidate routes from OpenWrt 25.12 native LuCI menus. A route is not proof
 // that a particular firmware ships the module or grants access. Native LuCI
 // enforces its own login, ACL and confirmations. No action is executed here.
@@ -46,4 +48,27 @@ export function safeNativePluginPath(value: string | undefined): string | undefi
   return value && /^\/cgi-bin\/luci\/admin\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(value)
     ? value
     : undefined
+}
+
+// Only an installed plugin with a detected native menu route can be opened.
+const PLUGIN_FEATURES: Readonly<Record<string, readonly string[]>> = {
+  appfilter: ['openappfilter', 'fwx-appfilter'],
+  appwhite: ['openappfilter', 'fwx-appfilter'],
+  appadv: ['openappfilter', 'fwx-appfilter'],
+  category: ['openappfilter', 'fwx-appfilter'],
+  feature: ['openappfilter', 'fwx-appfilter'],
+  custom: ['openappfilter', 'fwx-appfilter'],
+  classes: ['openappfilter', 'fwx-appfilter'],
+  exam: ['fwx-exam'], quiz: ['fwx-exam'], scores: ['fwx-exam'],
+  wrong: ['fwx-exam'], examadv: ['fwx-exam'],
+}
+
+export function pluginFeaturePath(featureId: string, apps: DiscoveredApplication[]): string | undefined {
+  const candidates = Object.hasOwn(PLUGIN_FEATURES, featureId) ? PLUGIN_FEATURES[featureId] : []
+  for (const id of candidates ?? []) {
+    const app = apps.find((a) => a.id === id && a.status === 'available')
+    const path = safeNativePluginPath(app?.luciPath)
+    if (path) return path
+  }
+  return undefined
 }
