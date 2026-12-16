@@ -46,3 +46,7 @@ OpenWrt / ImmortalWrt / FanchmWrt
 ## 4. 构建验收
 
 根入口主机集成测试实际编译 OpenWrt 25.12 分支对应版本的 uHTTPd、UCI、libubox，验证真实 CGI HTTP 响应、主题开关、标量/列表索引恢复、自定义索引拒绝及原厂首页不变。浏览器测试覆盖根路径 PWA manifest、静态白名单、断网启动及切换其他主题后的 worker 退出。主机测试不是 E20C 的真实 APK 安装或完整 LuCI 插件渲染验收。
+
+## 5. test.6 实机验收
+
+用户报告 Radxa E20C 核心架构验收 11/12 通过，确认标准主题选择、唯一根入口、三端布局、最终品牌、HTTPS PWA 安装、断网静态启动、真实数据和切回 MaoFan 正常。详见 [实机验收记录](acceptance/test.6-e20c.md)。第三方插件兼容性、无代理专项联网验证、在线升级及回退不视为已通过。
