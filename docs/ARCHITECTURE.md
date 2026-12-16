@@ -42,3 +42,7 @@ OpenWrt / ImmortalWrt / FanchmWrt
 - root-scope worker 在线首先验证根主题标记，然后复用本地静态 Shell；断网使用已缓存的无凭据 Shell。这样避免切换 MaoFan 后被旧缓存劫持。根导航需要一次轻量网络检查；业务数据不阻塞静态资源渲染。
 - test.5 的旧更新器不认识新的文件路径白名单，因此从 test.5 到 test.6 采用先切回原主题、卸载 test.5、再用校验后的 test.6 安装器安装；后续 root 版继续使用内置在线更新。实际发布及真机验收以 CI 与设备测试为准。
 
+
+## 4. 构建验收
+
+根入口主机集成测试实际编译 OpenWrt 25.12 分支对应版本的 uHTTPd、UCI、libubox，验证真实 CGI HTTP 响应、主题开关、标量/列表索引恢复、自定义索引拒绝及原厂首页不变。浏览器测试覆盖根路径 PWA manifest、静态白名单、断网启动及切换其他主题后的 worker 退出。主机测试不是 E20C 的真实 APK 安装或完整 LuCI 插件渲染验收。

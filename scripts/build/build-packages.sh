@@ -7,9 +7,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SDK_DIR="${OPENWRT_SDK_DIR:-/home/antigravity/sdk/openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64}"
 OUT_DIR="${MYWRT_OUT_DIR:-${REPO_ROOT}/dist/packages}"
 
-MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.5}"
+MYWRT_SEMVER="${MYWRT_SEMVER:-0.1.0-alpha.1-test.6}"
 MYWRT_PKG_VERSION="${MYWRT_PKG_VERSION:-0.1.0_alpha1}"
-MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-5}"
+MYWRT_PKG_RELEASE="${MYWRT_PKG_RELEASE:-6}"
 MYWRT_CHANNEL="${MYWRT_CHANNEL:-development}"
 if [ ! -d "${SDK_DIR}" ] || [ ! -f "${SDK_DIR}/rules.mk" ]; then
   echo "ERROR: OpenWrt SDK not found at ${SDK_DIR}" >&2
@@ -81,6 +81,21 @@ for fname in "${CORE_FILE}" "${UI_FILE}"; do
       *) echo "Unexpected path in ${fname}: ${fpath}" >&2; exit 1 ;;
     esac
   done <<< "${files}"
+  if [ "$fname" = "$UI_FILE" ]; then
+    for required_path in \
+      www/cgi-bin/mywrt-root www/mywrt-sw.js usr/libexec/mywrt/root-response \
+      usr/libexec/mywrt/theme-register etc/uci-defaults/30-luci-theme-mywrt \
+      www/luci-static/mywrt/index.html www/luci-static/mywrt/manifest.json \
+      www/luci-static/mywrt/sw.js www/luci-static/mywrt/compat.css \
+      www/luci-static/mywrt/icons/logo.svg www/luci-static/mywrt/icons/icon-512.png \
+      www/luci-static/mywrt/icons/maskable-512.png www/luci-static/resources/menu-mywrt.js \
+      usr/share/ucode/luci/template/themes/mywrt/header.ut \
+      usr/share/ucode/luci/template/themes/mywrt/footer.ut \
+      usr/share/ucode/luci/template/themes/mywrt/sysauth.ut; do
+      grep -Fxq "$required_path" <<< "$files" || { echo "Missing required root theme path: $required_path" >&2; exit 1; }
+    done
+    echo 'APK root theme layout and approved icon assets: PASS'
+  fi
 done
 python3 - "${REPO_ROOT}" "${OUT_DIR}" "${MYWRT_SEMVER}" "${CORE_FILE}" "${UI_FILE}" <<'PY'
 from pathlib import Path

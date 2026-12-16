@@ -77,7 +77,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q zstd build-essential gawk gettext libncurses-dev xsltproc rsync unzip file zip python3-setuptools shellcheck
       - name: Audit shell sources
         run: |
-          shellcheck -x install.sh backend/bin/mywrt-updater backend/bin/mywrt scripts/build/build-packages.sh
+          shellcheck -x install.sh backend/bin/mywrt-updater backend/bin/mywrt scripts/build/build-packages.sh packages/luci-theme-mywrt/integration/root-response.sh packages/luci-theme-mywrt/root/www/cgi-bin/mywrt-root packages/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register packages/luci-theme-mywrt/root/etc/uci-defaults/30-luci-theme-mywrt
           sh -n install.sh
           sh -n backend/bin/mywrt-updater
           node scripts/tests/test-root-response.cjs
@@ -134,6 +134,7 @@ jobs:
           [[ "$TAG" != *-beta.* ]] || channel=beta
           printf '    p=$(mktemp /tmp/mywrt-install.XXXXXX); u=https://github.com/mike126126/MyWrt/releases/download/%s/install.sh; ok=0; for url in "https://ghfast.top/$u" "https://gh-proxy.com/$u" "$u"; do if wget -T 20 -O "$p" "$url" && printf "%%s  %%s\\n" %s "$p" | sha256sum -c -; then ok=1; break; fi; done; [ "$ok" = 1 ] && sh "$p" --channel %s --version %s\n' "$TAG" "$sha" "$channel" "$TAG" >> notes.md
           printf '\nThe installer embeds the exact APK digests, so first installation does not require access to the GitHub API.\n' >> notes.md
+          printf '\nRoot-theme test: existing test.1–test.5 users must switch back to another theme and run mywrt uninstall before installing. After installation, select MyWrt in LuCI System > System > Language and Style, save/apply, then visit the original router root URL. Trusted HTTPS is required for PWA installation. Physical router acceptance and third-party plugin coverage remain pending.\n' >> notes.md
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
           # Branch-triggered requests may create the tag, but never overwrite one.
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/develop ]]; then

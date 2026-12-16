@@ -33,14 +33,27 @@ done
 printf 'MyWrt | %s | %s | %s\n' "${distro}" "${release}" "$(uname -m)"
 [ "${DIAGNOSE}" = 0 ] || exit 0
 if [ -x /usr/libexec/mywrt/mywrt-updater ] && [ -f /etc/mywrt/state/current.json ]; then
-	# The old r5 updater's file allow-list cannot install the new root theme.
-	# A clean install preserves the stock router configuration and avoids stale state.
-	fail 'Existing MyWrt detected. Switch to the previous theme, then run mywrt uninstall before installing this root-entry test build. For later root-theme releases use mywrt update.'
+	# The old r5 updater cannot audit the new root paths. Root releases retain
+	# the standard SSH/online upgrade mechanism.
+	if [ -x /usr/libexec/mywrt/root-response ]; then
+		exec /usr/libexec/mywrt/mywrt-updater run-sync "${CHANNEL}" "${VERSION}" "${SOURCE}" 0
+	fi
+	fail 'Existing legacy MyWrt detected. Switch to the previous theme, then run mywrt uninstall before installing this root-entry build.'
 fi
 if apk info -e mywrt-core >/dev/null 2>&1 || apk info -e luci-theme-mywrt >/dev/null 2>&1; then
 	fail 'Untracked MyWrt installation; preserve it and use manual recovery.'
 fi
 [ -n "${VERSION}" ] || fail 'First installation requires --version from the verified release instructions.'
+# Fail before any APK transaction if this router has a nonstandard web root.
+[ "$(uci -q get uhttpd.main.home || true)" = /www ] || fail 'Unsupported web document root.'
+cgi_prefix="$(uci -q get uhttpd.main.cgi_prefix || true)"
+[ -z "$cgi_prefix" ] || [ "$cgi_prefix" = /cgi-bin ] || fail 'Unsupported CGI prefix.'
+if [ ! -f /www/index.html ] || ! grep -Eq 'URL=/?cgi-bin/luci/?[" ]' /www/index.html; then
+	fail 'Nonstandard OpenWrt homepage. No router configuration changed.'
+fi
+index_page="$(uci -q get uhttpd.main.index_page || true)"
+case "$index_page" in ""|index.html) ;; *) fail 'Custom web index detected. No router configuration changed.' ;; esac
+[ -z "$(uci changes uhttpd)" ] && [ -z "$(uci changes luci)" ] || fail 'Save or revert pending LuCI/uHTTPd changes before installation.'
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 write_updater() {

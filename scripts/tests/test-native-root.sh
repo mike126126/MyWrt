@@ -106,6 +106,13 @@ uci commit uhttpd
 "$register" register
 "$register" unregister
 [[ "$(uci get uhttpd.main.index_page)" = index.html ]]
+"$register" register
+uci set luci.main.mediaurlbase=/luci-static/mywrt
+uci commit luci
+"$register" unregister
+[[ "$(uci get luci.main.mediaurlbase)" = /luci-static/bootstrap ]]
+uci set luci.main.mediaurlbase=/luci-static/maofan
+uci commit luci
 uci -q delete uhttpd.main.index_page
 uci add_list uhttpd.main.index_page=index.html
 uci commit uhttpd
