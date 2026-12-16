@@ -22,9 +22,14 @@ import type {
   DiscoveredApplication,
   InstalledPackage,
   NetworkSummary,
+  RouterUpdateStatus,
   SystemOverview,
   UpdateChannel,
-  UpdateStatusInfo,
+  UpdateCheckResult,
+  UpdateHistoryItem,
+  UpdateProgressInfo,
+  UpdateSource,
+  UpdateState,
 } from '@/types/models'
 
 /**
@@ -304,18 +309,165 @@ export function createApiModules(client: ApiClient) {
   }
 
   const updates = {
-    getStatus(channel: UpdateChannel = 'stable'): UpdateStatusInfo {
+    async getStatus(signal?: AbortSignal): Promise<RouterUpdateStatus> {
+      const res = await tryCall<Record<string, unknown>>('mywrt.update', 'status', {}, signal)
+      if (!res || res.ok === false) {
+        return {
+          available: false,
+          currentVersion: __APP_VERSION__,
+          apkVersion: 'unknown',
+          gitRevision: __GIT_REVISION__,
+          pwaVersion: __APP_VERSION__,
+          protocolVersion: '1',
+          channel: 'development',
+          source: 'auto',
+          autoCheck: true,
+          checkIntervalSec: 21600,
+          previousVersion: '',
+          rollbackAvailable: false,
+          latestTaskId: '',
+          state: 'idle',
+          progress: 0,
+          message: '未检测到路由器端 mywrt-updater 引擎，请确认已安装 mywrt-core >= 0.1.0_alpha1-r2。',
+          error: typeof res?.error === 'string' ? res.error : '',
+        }
+      }
       return {
-        currentVersion: __APP_VERSION__,
-        gitRevision: __GIT_REVISION__,
-        buildTime: __BUILD_TIME__,
+        available: true,
+        currentVersion: String(res.current_version || __APP_VERSION__),
+        apkVersion: String(res.apk_version || 'unknown'),
+        gitRevision: String(res.git_commit || __GIT_REVISION__),
+        pwaVersion: String(res.pwa_version || __APP_VERSION__),
+        protocolVersion: String(res.protocol_version || '1'),
+        channel: (res.channel as UpdateChannel) || 'development',
+        source: (res.source as UpdateSource) || 'auto',
+        autoCheck: Boolean(Number(res.auto_check ?? 1)),
+        checkIntervalSec: Number(res.check_interval_sec ?? 21600),
+        previousVersion: String(res.previous_version || ''),
+        rollbackAvailable: Boolean(res.rollback_available),
+        latestTaskId: String(res.latest_task_id || ''),
+        state: (res.state as UpdateState) || 'idle',
+        progress: Number(res.progress ?? 0),
+        message: String(res.message || ''),
+        error: String(res.error || ''),
+      }
+    },
+
+    async check(channel: UpdateChannel, version = '', signal?: AbortSignal): Promise<UpdateCheckResult> {
+      const res = await client.callRead<Record<string, unknown>>(
+        'mywrt.update',
+        'check',
+        { channel, version },
+        { signal, timeout: 30_000 },
+      )
+      return {
+        ok: Boolean(res.ok),
+        channel: (res.channel as UpdateChannel) || channel,
+        currentVersion: String(res.current_version || __APP_VERSION__),
+        latestVersion: String(res.latest_version || ''),
+        latestApkVersion: String(res.latest_apk_version || ''),
+        pwaVersion: String(res.pwa_version || ''),
+        updateAvailable: Boolean(res.update_available),
+        comparison: (Number(res.comparison ?? 0) as -1 | 0 | 1) || 0,
+        totalSizeBytes: Number(res.total_size_bytes ?? 0),
+        requiresReboot: Boolean(res.requires_reboot),
+        signingKeyId: String(res.signing_key_id || ''),
+        releaseNotes: String(res.release_notes || ''),
+        manifestUrl: String(res.manifest_url || ''),
+        message: typeof res.message === 'string' ? res.message : undefined,
+        error: typeof res.error === 'string' ? res.error : undefined,
+      }
+    },
+
+    async start(
+      channel: UpdateChannel,
+      version = '',
+      source: UpdateSource = 'auto',
+    ): Promise<{ ok: boolean; taskId?: string; error?: string }> {
+      const res = await client.callWrite<Record<string, unknown>>('mywrt.update', 'start', {
         channel,
-        state: 'unconfigured',
-        manifestConfigured: false,
-        signatureConfigured: false,
-        latestVersion: null,
-        changelog: [],
-        message: '在线升级清单与发布签名尚未启用，当前版本仅提供架构与手动升级指引。',
+        version,
+        source,
+      })
+      return {
+        ok: Boolean(res.ok),
+        taskId: typeof res.task_id === 'string' ? res.task_id : undefined,
+        error: typeof res.error === 'string' ? res.error : undefined,
+      }
+    },
+
+    async progress(taskId = '', signal?: AbortSignal): Promise<UpdateProgressInfo> {
+      const res = await client.callRead<Record<string, unknown>>(
+        'mywrt.update',
+        'progress',
+        { task_id: taskId },
+        { signal },
+      )
+      return {
+        taskId: String(res.task_id || taskId),
+        state: (res.state as UpdateState) || 'idle',
+        progress: Number(res.progress ?? 0),
+        message: String(res.message || ''),
+        error: String(res.error || ''),
+        targetVersion: String(res.target_version || ''),
+        updatedAt: String(res.updated_at || ''),
+      }
+    },
+
+    async logs(taskId = '', signal?: AbortSignal): Promise<string> {
+      const res = await client.callRead<{ logs?: string }>(
+        'mywrt.update',
+        'logs',
+        { task_id: taskId },
+        { signal },
+      )
+      return String(res.logs ?? '')
+    },
+
+    async cancel(taskId: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+      const res = await client.callWrite<Record<string, unknown>>('mywrt.update', 'cancel', {
+        task_id: taskId,
+      })
+      return {
+        ok: Boolean(res.ok),
+        message: typeof res.message === 'string' ? res.message : undefined,
+        error: typeof res.error === 'string' ? res.error : undefined,
+      }
+    },
+
+    async history(signal?: AbortSignal): Promise<UpdateHistoryItem[]> {
+      const res = await tryCall<{ items?: UpdateHistoryItem[] }>('mywrt.update', 'history', {}, signal)
+      return Array.isArray(res?.items) ? res.items : []
+    },
+
+    async rollback(): Promise<{ ok: boolean; taskId?: string; state?: string; error?: string }> {
+      const res = await client.callWrite<Record<string, unknown>>(
+        'mywrt.update',
+        'rollback',
+        {},
+        { timeout: 60_000 },
+      )
+      return {
+        ok: Boolean(res.ok),
+        taskId: typeof res.task_id === 'string' ? res.task_id : undefined,
+        state: typeof res.state === 'string' ? res.state : undefined,
+        error: typeof res.error === 'string' ? res.error : undefined,
+      }
+    },
+
+    async savePreferences(prefs: {
+      channel?: UpdateChannel
+      source?: UpdateSource
+      autoCheck?: boolean
+    }): Promise<{ ok: boolean; error?: string }> {
+      const res = await client.callWrite<Record<string, unknown>>('mywrt.update', 'preferences', {
+        channel: prefs.channel ?? '',
+        source: prefs.source ?? '',
+        auto_check: prefs.autoCheck === undefined ? '' : prefs.autoCheck ? '1' : '0',
+      })
+      return {
+        ok: Boolean(res.ok),
+        error: typeof res.error === 'string' ? res.error : undefined,
       }
     },
   }

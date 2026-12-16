@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-theme-mywrt
-PKG_VERSION:=0.1.0_alpha1
-PKG_RELEASE:=1
+PKG_VERSION:=$(if $(MYWRT_PKG_VERSION),$(MYWRT_PKG_VERSION),0.1.0_alpha1)
+PKG_RELEASE:=$(if $(MYWRT_PKG_RELEASE),$(MYWRT_PKG_RELEASE),2)
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=MyWrt Contributors
 

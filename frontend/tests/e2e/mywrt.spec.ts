@@ -212,6 +212,15 @@ test('Core modal visual & structural parity ("全部功能" search modal & "设�
   await page.waitForSelector('[role="dialog"]')
   expect(await page.locator('[role="dialog"]').textContent()).toContain('Radxa E20C')
   expect(await page.locator('[role="dialog"]').textContent()).toContain('OpenWrt')
+
+  // Open System -> MyWrt Online Upgrade modal and capture screenshot for acceptance report
+  await page.keyboard.press('Escape')
+  await page.click('button:has-text("MyWrt 在线升级")')
+  await page.waitForSelector('[role="dialog"] button:has-text("检查更新")')
+  const upgradeShot = await page.screenshot({ fullPage: false })
+  writeFileSync(join(reportDir, 'online-upgrade-modal-1440x900.png'), upgradeShot)
+  expect(await page.locator('[role="dialog"]').textContent()).toContain('发布渠道')
+  expect(await page.locator('[role="dialog"]').textContent()).toContain('下载源策略')
 })
 
 test('Zero horizontal overflow across all 7 target resolutions', async ({ page }) => {

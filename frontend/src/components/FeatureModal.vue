@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { api } from '@/api'
+import OnlineUpgradeView from './OnlineUpgradeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { pwaState, applyPwaUpdate, promptPwaInstall } from '@/pwa/register'
 import { useAuthStore } from '@/stores/auth'
 import { useRouterDataStore } from '@/stores/routerData'
 import { useUiStore } from '@/stores/ui'
-import type { UpdateChannel } from '@/types/models'
 import { formatBytes, formatUptime, statusLabel } from '@/utils/format'
 import { NAV_ITEMS } from '@/utils/icons'
 
@@ -16,8 +15,9 @@ const ui = useUiStore()
 const data = useRouterDataStore()
 const auth = useAuthStore()
 
-const updateChannel = ref<UpdateChannel>('stable')
 const pkgSearch = ref('')
+const appVersion = __APP_VERSION__
+const gitRevision = __GIT_REVISION__
 
 const activeFeature = computed(() =>
   ui.modal.kind === 'feature' ? FEATURE_BY_ID[ui.modal.featureId] ?? null : null,
@@ -47,8 +47,6 @@ const filteredPackages = computed(() => {
   if (!term) return list.slice(0, 80)
   return list.filter((p) => p.name.toLowerCase().includes(term)).slice(0, 80)
 })
-
-const updateInfo = computed(() => api.updates.getStatus(updateChannel.value))
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && ui.modal.kind !== 'none') {
@@ -232,7 +230,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div class="row between line"><small>包管理器</small><span>{{ data.overview?.packageManager ?? 'unknown' }}</span></div>
           <div class="row between line"><small>内存占用</small><span>{{ data.overview?.memory ? `${formatBytes(data.overview.memory.usedBytes)} / ${formatBytes(data.overview.memory.totalBytes)}` : '不可用' }}</span></div>
           <div class="row between line"><small>运行时间</small><span>{{ formatUptime(data.overview?.uptimeSeconds) }}</span></div>
-          <div class="row between line"><small>MyWrt 版本</small><span>{{ updateInfo.currentVersion }} ({{ updateInfo.gitRevision }})</span></div>
+          <div class="row between line"><small>MyWrt 版本</small><span>{{ appVersion }} ({{ gitRevision }})</span></div>
         </template>
 
         <!-- Storage & mounts -->
@@ -322,32 +320,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 
         <!-- MyWrt Online Update -->
         <template v-else-if="activeFeature.mode === 'update'">
-          <div class="row between line"><small>当前版本</small><span>{{ updateInfo.currentVersion }}</span></div>
-          <div class="row between line"><small>构建提交</small><span>{{ updateInfo.gitRevision }}</span></div>
-          <div class="row between line"><small>升级状态</small><span class="badge warn">暂未启用</span></div>
-          <div class="row between line"><small>签名验证体系</small><span>待发布正式签名公钥</span></div>
-          <div class="row between line">
-            <small>PWA 静态资源</small>
-            <span>{{ pwaState.updateReady ? '有新资源待切换' : pwaState.registered ? '已是当前版本' : '未启用 SW' }}</span>
-          </div>
-          <label>
-            更新渠道
-            <select v-model="updateChannel">
-              <option value="stable">稳定版 (stable)</option>
-              <option value="prerelease">测试版 (prerelease)</option>
-            </select>
-          </label>
-          <div class="banner" style="margin-top: 8px">
-            <span>{{ updateInfo.message }}</span>
-          </div>
-          <button v-if="pwaState.updateReady" class="primary" @click="applyPwaUpdate()">
-            切换已下载的 PWA 界面资源
-          </button>
-          <details style="margin-top: 14px">
-            <summary style="cursor: pointer; font-size: 14px; color: var(--blue)">SSH 手动升级说明</summary>
-            <pre style="margin-top: 8px">apk add --allow-untrusted ./mywrt-core-*.apk ./luci-theme-mywrt-*.apk</pre>
-            <p class="sub">正式版发布后将使用签名密钥验证，无需 --allow-untrusted。详见 docs/UPDATE.md。</p>
-          </details>
+          <OnlineUpgradeView />
         </template>
 
         <!-- Honest not-implemented state -->

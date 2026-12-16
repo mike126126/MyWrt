@@ -1,35 +1,26 @@
-# MyWrt 在线升级架构设计 (`docs/UPDATE.md`)
+# MyWrt 在线更新、版本管理与签名信任体系 (`docs/UPDATE.md`)
 
-## 1. 三类升级严格解耦
-1. **PWA 静态资源升级**：由 `sw.js` 后台下载并校验全部静态文件，完成后等待用户点击安全切换，绝不打断表单编辑。
-2. **MyWrt 软件包在线升级**：升级路由器端 `mywrt-core` 与 `luci-theme-mywrt` 软件包（本文件重点）。
-3. **OpenWrt 系统固件升级**：操作系统级刷机，与 MyWrt 升级完全独立，alpha.1 禁止执行。
+## 1. 三类升级解耦
+1. **PWA 静态资源同步**：浏览器通过 `./version.json` 与 `swRegistration.update()` 发现新版静态资源，后台下载完整 App Shell，等待安全时机由用户切换，绝不打断表单编辑。
+2. **MyWrt 软件包在线更新**：由路由器端 `/usr/libexec/mywrt/mywrt-updater` 事务引擎独立执行（与浏览器和 `rpcd` 生命周期解耦），通过 `mywrt.update` ubus RPC 或 `/usr/bin/mywrt` CLI 驱动。
+3. **OpenWrt 系统固件升级**：独立操作系统刷机，不在 MyWrt 在线更新范围内。
 
-## 2. 发布清单格式（Manifest Schema）
-未来托管于 GitHub Releases（支持国内加速镜像回退直连，镜像仅作下载通道）：
-```json
-{
-  "channel": "stable",
-  "version": "0.1.0",
-  "releaseDate": "2026-12-31T00:00:00Z",
-  "minOpenWrtVersion": "25.12.0",
-  "changelog": ["更新条目"],
-  "architectures": {
-    "noarch": {
-      "filename": "luci-theme-mywrt-0.1.0-r1.apk",
-      "sha256": "<64-hex>",
-      "size": 102400,
-      "signatureUrl": "https://github.com/mike126126/MyWrt/releases/download/v0.1.0/manifest.json.sig",
-      "mirrors": ["https://..."]
-    }
-  }
-}
-```
+## 2. 统一版本模型与渠道
+- 支持三个渠道：`stable`、`beta`、`development`。
+- 严格采用数值型 SemVer 比较（[version.ts](../frontend/src/utils/version.ts) 与 `mywrt-updater` `semver_cmp`），确保 `alpha.2 < alpha.10`、`test.2 < test.3 < beta.1 < 0.1.0`。
+- 单调递增 OpenWrt APK v3 映射（已由 OpenWrt 25.12.6 `apk version -t` 验证）：
+  - `0.1.0-alpha.1-test.2` → `0.1.0_alpha1-r2`
+  - `0.1.0-alpha.1-test.3` → `0.1.0_alpha1-r3`
 
-## 3. 安全校验与状态机
-状态机：`unconfigured` → `idle` → `checking` → `up-to-date` | `available` → `downloading` → `verifying` → `installing` → `completed` | `failed`。
-- **强签名校验**：使用内置公钥验证清单签名（如 `usign` / `apk` 公钥）与软件包 SHA-256，绝不下载执行未经验证的任意 Shell 脚本。
-- **安装前检查与回退**：校验磁盘空间、包架构与依赖；安装前记录当前已安装版本，安装失败或验收失败时可回退至旧版本包并触发 PWA 缓存同步刷新。
+## 3. 长期签名信任体系 (`keys/keyring.json`)
+- **开发签名身份 (`mywrt-dev-v1`)**：
+  - APK v3 ECDSA-P256 公钥：`keys/mywrt-dev-v1.apk.pub.pem`（SHA256 `e0e9ef9113d13a306676b90071fa665143474963062969177a7ad7cb92fa5727`）
+  - 清单/索引 Ed25519 `usign` 公钥：`keys/mywrt-dev-v1.usign.pub`（SHA256 `b25af3db9411c8b56d23f701318b47ea8c782bfd8069b29969c082c504848e53`）
+  - 私钥仅存放于受保护 GitHub Environment `release-dev` 的 Secrets（`MYWRT_DEV_APK_SIGN_KEY`、`MYWRT_DEV_USIGN_SEC_KEY`），严禁进入 Git、构建产物或日志；缺失时发布工作流直接失败，绝不生成随机临时密钥。
+- **生产签名身份 (`mywrt-prod-v1`)**：预留于独立 `release-prod` 环境，与开发密钥完全隔离。
+- **密钥吊销与轮换**：`/etc/mywrt/revoked-keys.list` 支持吊销失效 `key_id`；更新过程绝不从未经验证的新包自动导入新公钥。
 
-## 4. alpha.1 当前状态
-由于尚未发布正式签名公钥与线上发布清单，当前版本将在线升级状态诚实标记为 `unconfigured`（暂未启用），仅展示当前版本、渠道结构及 SSH 手动升级指引，不伪造发现新版本或升级成功。
+## 4. 事务状态机与自动回滚
+状态机：`idle` → `checking` → `downloading` → `verifying` → `preflight` → `backing-up` → `installing` → `validating` → `completed`；异常状态：`failed`、`cancelled`、`rolling-back`、`rolled-back`、`recovery-required`。
+- **互斥锁与进程隔离**：`/var/run/mywrt/lock` 原子互斥锁；异步任务复制到 `/tmp/mywrt-tx-<id>.sh` 后 `nohup` 脱离 `rpcd` 运行，防止升级 `mywrt-core` 或重载 `rpcd` 导致自身中断。
+- **真实回滚**：升级前保存当前已验证版本 APK 至 `/etc/mywrt/backup/previous/`；安装或验证失败时恢复旧版 APK 并重新校验文件与 `ubus call mywrt version`，仅验证通过后才报告 `rolled-back`，否则报告 `recovery-required` 并给出 SSH 恢复命令。

@@ -197,49 +197,80 @@ export interface InstalledPackage {
   version: string
 }
 
-export type UpdateChannel = 'stable' | 'prerelease'
+export type UpdateChannel = 'stable' | 'beta' | 'development'
+
+export type UpdateSource = 'auto' | 'official' | 'mirror'
 
 export type UpdateState =
-  | 'unconfigured'
   | 'idle'
   | 'checking'
-  | 'up-to-date'
-  | 'available'
   | 'downloading'
   | 'verifying'
+  | 'preflight'
+  | 'backing-up'
   | 'installing'
+  | 'validating'
   | 'completed'
   | 'failed'
+  | 'cancelled'
+  | 'rolling-back'
+  | 'rolled-back'
+  | 'recovery-required'
 
-export interface UpdateManifest {
+export interface RouterUpdateStatus {
+  available: boolean
+  currentVersion: string
+  apkVersion: string
+  gitRevision: string
+  pwaVersion: string
+  protocolVersion: string
   channel: UpdateChannel
-  version: string
-  releaseDate: string
-  changelog: string[]
-  minOpenWrtVersion: string
-  architectures: Record<
-    string,
-    {
-      filename: string
-      sha256: string
-      size: number
-      signatureUrl?: string
-      mirrors: string[]
-    }
-  >
+  source: UpdateSource
+  autoCheck: boolean
+  checkIntervalSec: number
+  previousVersion: string
+  rollbackAvailable: boolean
+  latestTaskId: string
+  state: UpdateState
+  progress: number
+  message: string
+  error: string
 }
 
-export interface UpdateStatusInfo {
-  currentVersion: string
-  gitRevision: string
-  buildTime: string
+export interface UpdateCheckResult {
+  ok: boolean
   channel: UpdateChannel
+  currentVersion: string
+  latestVersion: string
+  latestApkVersion: string
+  pwaVersion: string
+  updateAvailable: boolean
+  comparison: -1 | 0 | 1
+  totalSizeBytes: number
+  requiresReboot: boolean
+  signingKeyId: string
+  releaseNotes: string
+  manifestUrl: string
+  message?: string
+  error?: string
+}
+
+export interface UpdateProgressInfo {
+  taskId: string
   state: UpdateState
-  manifestConfigured: boolean
-  signatureConfigured: boolean
-  latestVersion: string | null
-  changelog: string[]
+  progress: number
   message: string
+  error: string
+  targetVersion: string
+  updatedAt: string
+}
+
+export interface UpdateHistoryItem {
+  timestamp: string
+  action: string
+  from: string
+  to: string
+  result: string
 }
 
 export interface PwaUpdateState {
@@ -249,5 +280,6 @@ export interface PwaUpdateState {
   updateReady: boolean
   installing: boolean
   swVersion: string | null
+  pendingVersion: string | null
   canInstall: boolean
 }

@@ -13,12 +13,45 @@ export const pwaState = reactive<PwaUpdateState>({
   updateReady: false,
   installing: false,
   swVersion: null,
+  pendingVersion: null,
   canInstall: false,
 })
 
+let swRegistration: ServiceWorkerRegistration | null = null
 let waitingWorker: ServiceWorker | null = null
 let deferredInstall: BeforeInstallPromptEvent | null = null
 let isReloading = false
+
+async function fetchRouterStaticVersion(): Promise<string | null> {
+  try {
+    const res = await fetch('./version.json', { cache: 'no-store', credentials: 'same-origin' })
+    if (!res.ok) return null
+    const data = (await res.json()) as { version?: string }
+    return typeof data.version === 'string' ? data.version : null
+  } catch {
+    return null
+  }
+}
+
+export async function checkForPwaUpdate(): Promise<boolean> {
+  const remoteVer = await fetchRouterStaticVersion()
+  if (remoteVer && remoteVer !== __APP_VERSION__) {
+    pwaState.pendingVersion = remoteVer
+  }
+  if (swRegistration) {
+    try {
+      await swRegistration.update()
+      if (swRegistration.waiting) {
+        waitingWorker = swRegistration.waiting
+        pwaState.updateReady = true
+        return true
+      }
+    } catch {
+      /* offline or unreachable */
+    }
+  }
+  return pwaState.updateReady
+}
 
 export function initPwa(): void {
   if (typeof window === 'undefined') return
@@ -37,7 +70,6 @@ export function initPwa(): void {
   })
 
   if (!pwaState.supported) return
-  // Never register SW during mock dev server (no emitted sw.js).
   if (import.meta.env.DEV) return
 
   const swUrl = new URL('./sw.js', window.location.href).pathname
@@ -46,6 +78,7 @@ export function initPwa(): void {
   navigator.serviceWorker
     .register(swUrl, { scope, updateViaCache: 'none' })
     .then((reg) => {
+      swRegistration = reg
       pwaState.registered = true
       if (reg.waiting) {
         waitingWorker = reg.waiting
@@ -60,9 +93,11 @@ export function initPwa(): void {
           if (worker.state === 'installed') {
             pwaState.installing = false
             if (navigator.serviceWorker.controller) {
-              // New version is downloaded and verified; wait for safe activation.
               waitingWorker = worker
               pwaState.updateReady = true
+              void fetchRouterStaticVersion().then((v) => {
+                if (v) pwaState.pendingVersion = v
+              })
             }
           } else if (worker.state === 'redundant') {
             pwaState.installing = false
@@ -76,7 +111,6 @@ export function initPwa(): void {
         window.location.reload()
       })
 
-      // Query active SW version via MessageChannel
       const active = reg.active
       if (active) {
         const ch = new MessageChannel()
@@ -91,13 +125,12 @@ export function initPwa(): void {
     })
 }
 
-/**
- * Activate a downloaded Service Worker update only when explicitly triggered
- * by the user (or at a safe idle boundary — never while editing a form).
- */
 export function applyPwaUpdate(): void {
-  if (!waitingWorker) return
-  waitingWorker.postMessage({ type: 'SKIP_WAITING' })
+  if (waitingWorker) {
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' })
+  } else if (pwaState.pendingVersion) {
+    window.location.reload()
+  }
 }
 
 export async function promptPwaInstall(): Promise<boolean> {

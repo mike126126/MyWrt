@@ -233,6 +233,53 @@ export function createMockTransport(): Transport {
         } as T
       }
 
+      if (object === 'mywrt.update' && method === 'status') {
+        return {
+          current_version: '0.1.0-alpha.1-test.2',
+          apk_version: '0.1.0_alpha1-r2',
+          git_commit: 'mock-dev',
+          pwa_version: '0.1.0-alpha.1-test.2',
+          protocol_version: '1',
+          channel: 'development',
+          source: 'auto',
+          auto_check: 1,
+          check_interval_sec: 21600,
+          previous_version: '',
+          rollback_available: false,
+          latest_task_id: '',
+          state: 'idle',
+          progress: 0,
+          message: '',
+          error: '',
+        } as T
+      }
+
+      if (object === 'mywrt.update' && method === 'history') {
+        return { ok: true, items: [] } as T
+      }
+
+      if (object === 'mywrt.update' && method === 'check') {
+        return {
+          ok: true,
+          channel: String(args.channel || 'development'),
+          current_version: '0.1.0-alpha.1-test.2',
+          latest_version: '0.1.0-alpha.1-test.2',
+          latest_apk_version: '0.1.0_alpha1-r2',
+          pwa_version: '0.1.0-alpha.1-test.2',
+          update_available: false,
+          comparison: 0,
+          total_size_bytes: 102400,
+          requires_reboot: false,
+          signing_key_id: 'mywrt-dev-v1',
+          release_notes: '开发模拟模式不伪造远端更新。',
+          manifest_url: '',
+        } as T
+      }
+
+      if (object === 'mywrt.update' && method === 'preferences') {
+        return { ok: true } as T
+      }
+
       throw new ApiError('not-found', `Mock 未实现 ${target}`, { code: 3, target })
     },
   }

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "channel": "stable",
+  "latest_version": "",
+  "latest_manifest_url": "",
+  "latest_manifest_sig_url": "",
+  "published_at": "2026-12-16T11:25:29Z",
+  "expires_at": "2027-06-14T11:25:29Z",
+  "expires_epoch": 1812972329,
+  "signing_key_id": "mywrt-dev-v1"
+}

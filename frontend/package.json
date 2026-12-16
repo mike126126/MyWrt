@@ -1,6 +1,6 @@
 {
   "name": "mywrt-frontend",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.1-test.2",
   "private": true,
   "type": "module",
   "description": "MyWrt responsive PWA router management frontend",

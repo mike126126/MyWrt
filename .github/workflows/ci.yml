@@ -3,8 +3,6 @@ name: MyWrt CI
 on:
   push:
     branches: [develop, main]
-    tags:
-      - 'v*-alpha.*-test.*'
   pull_request:
     branches: [develop, main]
 
@@ -59,6 +57,9 @@ jobs:
       - name: ShellCheck all shell scripts
         run: |
           shellcheck -x \
+            install.sh \
+            backend/bin/mywrt-updater \
+            backend/bin/mywrt \
             scripts/diagnostics/collect-router-info.sh \
             scripts/install/install-test.sh \
             scripts/uninstall/uninstall-test.sh \
@@ -67,12 +68,13 @@ jobs:
             scripts/macos/diagnose-router.sh \
             scripts/macos/install-mywrt.sh \
             scripts/macos/uninstall-mywrt.sh
-      - name: Validate JSON adapters, ACL, and ucode plugin static checks
+      - name: Validate JSON adapters, keyring, ACL, and ucode plugin static checks
         run: |
           node -e '
             const fs = require("fs");
             for (const f of [
               "backend/acl/mywrt-core.json",
+              "keys/keyring.json",
               "adapters/openwrt/adapter.json",
               "adapters/immortalwrt/adapter.json",
               "adapters/fanchmwrt/adapter.json",
@@ -84,75 +86,8 @@ jobs:
             }
             const acl = JSON.parse(fs.readFileSync("backend/acl/mywrt-core.json", "utf8"));
             if (acl.unauthenticated) throw new Error("ACL must not grant unauthenticated access");
+            if (!acl["mywrt-update-write"]?.write?.ubus?.["mywrt.update"]) throw new Error("Missing separated write ACL");
             const uc = fs.readFileSync("backend/ucode/mywrt", "utf8");
-            if (!uc.includes("return { mywrt: methods }")) throw new Error("ucode plugin missing export");
-            if (uc.includes("request.args")) throw new Error("alpha.1 read-only plugin must not execute user args");
+            if (!uc.includes("mywrt.update")) throw new Error("ucode plugin missing mywrt.update object");
             console.log("ucode & ACL static audit: OK");
           '
-
-  openwrt-apk-build:
-    runs-on: ubuntu-latest
-    needs: [frontend-and-e2e, shell-and-ucode-audit]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install SDK prerequisites
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q zstd build-essential gawk gettext libncurses-dev xsltproc rsync unzip file zip python3-setuptools
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-      - name: Download & verify official OpenWrt 25.12.6 rockchip/armv8 SDK
-        run: |
-          mkdir -p /tmp/openwrt-sdk
-          cd /tmp/openwrt-sdk
-          BASE_URL="https://downloads.openwrt.org/releases/25.12.6/targets/rockchip/armv8"
-          SDK_FILE="openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
-          curl -fsSLO "${BASE_URL}/sha256sums"
-          curl -fsSLO "${BASE_URL}/${SDK_FILE}"
-          grep "${SDK_FILE}" sha256sums | sha256sum -c -
-          tar --zstd -xf "${SDK_FILE}"
-      - name: Build signed APK packages, audit whitelist, and create test ZIP
-        run: |
-          OPENWRT_SDK_DIR="/tmp/openwrt-sdk/openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64" \
-            ./scripts/build/build-packages.sh
-          ./scripts/build/package-release-zip.sh
-      - name: Upload built APK packages & test ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: mywrt-openwrt-25.12.6-apk-packages
-          path: dist/packages/
-      - name: Publish GitHub Pre-release on internal test tag
-        if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-test.')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          cp docs/INSTALL.md dist/packages/INSTALL-ACCEPTANCE.md
-          gh release create "${TAG}" \
-            --target "${GITHUB_SHA}" \
-            --prerelease \
-            --title "MyWrt ${TAG} (Internal Test Pre-release)" \
-            --notes "Internal test pre-release for Radxa E20C (OpenWrt 25.12.6 / APK v3).
-
-          - Commit: \`${GITHUB_SHA}\` (branch \`develop\`)
-          - Built with official OpenWrt 25.12.6 rockchip/armv8 SDK and signed with ECDSA APK v3 test key (\`mywrt-test-signing.pub.pem\`).
-          - Coexists safely alongside native LuCI (\`/mywrt/\` vs \`/cgi-bin/luci\`). Does not modify network, firewall, SSH, password, or default theme.
-          - Download \`mywrt-v0.1.0-alpha.1-test-bundle.zip\` for zero-build-tool macOS one-click diagnostics, installation, and uninstallation." \
-            dist/packages/mywrt-core-0.1.0_alpha1-r1.apk \
-            dist/packages/luci-theme-mywrt-0.1.0_alpha1-r1.apk \
-            dist/packages/mywrt-test-signing.pub.pem \
-            dist/packages/SHA256SUMS \
-            scripts/diagnostics/collect-router-info.sh \
-            scripts/install/install-test.sh \
-            scripts/uninstall/uninstall-test.sh \
-            dist/packages/INSTALL-ACCEPTANCE.md \
-            dist/packages/mywrt-v0.1.0-alpha.1-test-bundle.zip \
-            dist/packages/mywrt-v0.1.0-alpha.1-test-bundle.zip.sha256

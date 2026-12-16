@@ -1,0 +1,103 @@
+#!/bin/sh
+# Unified MyWrt SSH CLI (/usr/bin/mywrt)
+# Reuses /usr/libexec/mywrt/mywrt-updater so SSH and Web UI share identical security & rollback rules.
+set -eu
+
+UPDATER="${MYWRT_UPDATER_BIN:-/usr/libexec/mywrt/mywrt-updater}"
+
+usage() {
+	cat <<'EOF'
+MyWrt Router CLI
+
+Usage:
+  mywrt version
+  mywrt status
+  mywrt check-update [--channel stable|beta|development] [--version <ver>]
+  mywrt update [--channel stable|beta|development] [--version <ver>] [--source auto|official|mirror]
+  mywrt rollback
+  mywrt repair [--channel stable|beta|development] [--version <ver>]
+  mywrt uninstall
+  mywrt diagnostics [output_file]
+EOF
+}
+
+CMD="${1:-help}"
+shift || true
+
+case "${CMD}" in
+	version)
+		"${UPDATER}" status | awk -F'"' '/"current_version"|"apk_version"|"git_commit"|"channel"/ {print $2 ": " $4}'
+		;;
+	status)
+		"${UPDATER}" status
+		;;
+	check-update)
+		ch=""
+		ver=""
+		while [ $# -gt 0 ]; do
+			case "$1" in
+				--channel) ch="$2"; shift 2 ;;
+				--version) ver="$2"; shift 2 ;;
+				*) shift ;;
+			esac
+		done
+		"${UPDATER}" check "${ch}" "${ver}"
+		;;
+	update|repair)
+		ch=""
+		ver=""
+		src=""
+		allow_same=0
+		[ "${CMD}" = "repair" ] && allow_same=1
+		while [ $# -gt 0 ]; do
+			case "$1" in
+				--channel) ch="$2"; shift 2 ;;
+				--version) ver="$2"; shift 2 ;;
+				--source) src="$2"; shift 2 ;;
+				*) shift ;;
+			esac
+		done
+		"${UPDATER}" run-sync "${ch}" "${ver}" "${src}" "${allow_same}"
+		"${UPDATER}" progress
+		;;
+	rollback)
+		"${UPDATER}" rollback
+		;;
+	uninstall)
+		printf '==> Uninstalling MyWrt (preserving native LuCI, SSH, and network configs)...\n'
+		HAS_UI=0; HAS_CORE=0
+		apk info -e luci-theme-mywrt >/dev/null 2>&1 && HAS_UI=1
+		apk info -e mywrt-core >/dev/null 2>&1 && HAS_CORE=1
+		if [ "${HAS_UI}" = "0" ] && [ "${HAS_CORE}" = "0" ]; then
+			printf 'MyWrt is not installed.\n'
+			exit 0
+		fi
+		PKGS=""
+		[ "${HAS_UI}" = "1" ] && PKGS="${PKGS} luci-theme-mywrt"
+		[ "${HAS_CORE}" = "1" ] && PKGS="${PKGS} mywrt-core"
+		# shellcheck disable=SC2086
+		apk del --no-network ${PKGS}
+		[ -x /etc/init.d/rpcd ] && (/etc/init.d/rpcd reload >/dev/null 2>&1 || true)
+		rmdir /www/mywrt 2>/dev/null || true
+		! apk info -e luci-theme-mywrt >/dev/null 2>&1
+		! apk info -e mywrt-core >/dev/null 2>&1
+		printf 'MyWrt uninstalled and verified successfully.\n'
+		;;
+	diagnostics)
+		OUT="${1:-/tmp/mywrt-router-diagnostics.txt}"
+		printf 'Collecting sanitized MyWrt status into %s...\n' "${OUT}"
+		{
+			printf 'MyWrt CLI Diagnostics (%s)\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+			"${UPDATER}" status || true
+			printf '\n--- ubus list mywrt ---\n'
+			ubus list mywrt 2>/dev/null || echo 'not registered'
+			printf '\n--- apk info mywrt ---\n'
+			apk list --installed 2>/dev/null | grep -E '^(mywrt|luci-theme-mywrt)' || true
+		} > "${OUT}"
+		chmod 600 "${OUT}" 2>/dev/null || true
+		printf 'Saved to %s\n' "${OUT}"
+		;;
+	*)
+		usage
+		;;
+esac

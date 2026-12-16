@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "keys": [
+    {
+      "key_id": "mywrt-dev-v1",
+      "channels": ["development", "beta"],
+      "status": "active",
+      "created_at": "2026-12-16T00:00:00Z",
+      "apk_pubkey_file": "mywrt-dev-v1.apk.pub.pem",
+      "apk_pubkey_sha256": "e0e9ef9113d13a306676b90071fa665143474963062969177a7ad7cb92fa5727",
+      "usign_pubkey_file": "mywrt-dev-v1.usign.pub",
+      "usign_pubkey_sha256": "b25af3db9411c8b56d23f701318b47ea8c782bfd8069b29969c082c504848e53",
+      "description": "MyWrt persistent development & beta signing identity (ECDSA-P256 for APK v3 + Ed25519 usign for manifests and channel indices)."
+    },
+    {
+      "key_id": "mywrt-prod-v1",
+      "channels": ["stable"],
+      "status": "unconfigured",
+      "created_at": null,
+      "apk_pubkey_file": null,
+      "apk_pubkey_sha256": null,
+      "usign_pubkey_file": null,
+      "usign_pubkey_sha256": null,
+      "description": "Reserved production signing identity for stable releases. Must use an independent offline-managed private key."
+    }
+  ],
+  "revoked_key_ids": []
+}

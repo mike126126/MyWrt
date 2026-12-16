@@ -1,6 +1,6 @@
 {
 	"mywrt-core-readonly": {
-		"description": "Grant authenticated MyWrt read-only access to system, network, clients, and package discovery",
+		"description": "Grant authenticated MyWrt read-only access to system, network, clients, packages, and update status/check/logs",
 		"read": {
 			"ubus": {
 				"mywrt": [
@@ -9,6 +9,13 @@
 					"packages",
 					"status",
 					"version"
+				],
+				"mywrt.update": [
+					"check",
+					"history",
+					"logs",
+					"progress",
+					"status"
 				],
 				"system": [
 					"board",
@@ -28,6 +35,19 @@
 				"luci": [
 					"getInitList",
 					"getMountPoints"
+				]
+			}
+		}
+	},
+	"mywrt-update-write": {
+		"description": "Grant privileged MyWrt online update execution, cancellation, rollback, and channel/source preference writes",
+		"write": {
+			"ubus": {
+				"mywrt.update": [
+					"cancel",
+					"preferences",
+					"rollback",
+					"start"
 				]
 			}
 		}

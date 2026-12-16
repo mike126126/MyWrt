@@ -1,0 +1,123 @@
+name: MyWrt Signed Release
+
+on:
+  push:
+    tags:
+      - 'v*-alpha.*-test.*'
+      - 'v*-beta.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git tag to build and publish (e.g. v0.1.0-alpha.1-test.2)'
+        required: true
+        type: string
+      channel:
+        description: 'Release channel'
+        required: true
+        default: 'development'
+        type: choice
+        options:
+          - development
+          - beta
+      release_notes:
+        description: 'Release notes summary'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  build-and-publish-dev:
+    runs-on: ubuntu-latest
+    environment: release-dev
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify signing secrets are configured (fail closed)
+        env:
+          APK_KEY: ${{ secrets.MYWRT_DEV_APK_SIGN_KEY }}
+          USIGN_KEY: ${{ secrets.MYWRT_DEV_USIGN_SEC_KEY }}
+        run: |
+          if [ -z "${APK_KEY}" ] || [ -z "${USIGN_KEY}" ]; then
+            echo "ERROR: Persistent signing secrets MYWRT_DEV_APK_SIGN_KEY / MYWRT_DEV_USIGN_SEC_KEY are not configured in GitHub Environment 'release-dev'." >&2
+            echo "Refusing to generate throwaway keys. Configure persistent secrets and re-run." >&2
+            exit 1
+          fi
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q zstd build-essential gawk gettext libncurses-dev xsltproc rsync unzip file zip python3-setuptools
+      - name: Install frontend dependencies & run tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run test
+      - name: Download & verify official OpenWrt 25.12.6 rockchip/armv8 SDK
+        run: |
+          mkdir -p /tmp/openwrt-sdk
+          cd /tmp/openwrt-sdk
+          BASE_URL="https://downloads.openwrt.org/releases/25.12.6/targets/rockchip/armv8"
+          SDK_FILE="openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+          curl -fsSLO "${BASE_URL}/sha256sums"
+          curl -fsSLO "${BASE_URL}/${SDK_FILE}"
+          grep "${SDK_FILE}" sha256sums | sha256sum -c -
+          tar --zstd -xf "${SDK_FILE}"
+      - name: Build & sign APK packages and manifest.json with persistent mywrt-dev-v1 key
+        env:
+          APK_KEY: ${{ secrets.MYWRT_DEV_APK_SIGN_KEY }}
+          USIGN_KEY: ${{ secrets.MYWRT_DEV_USIGN_SEC_KEY }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          SEMVER="${TAG#v}"
+          CHANNEL="${{ inputs.channel || 'development' }}"
+          eval "$(node -e "
+            const m = /^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+)(?:-test\.(\d+))?)?$/.exec('${SEMVER}');
+            if (!m) process.exit(1);
+            const pkgVer = m[2] ? m[1] + '_' + m[2] + m[3] : m[1];
+            const pkgRel = m[4] ? m[4] : '1';
+            console.log('export MYWRT_PKG_VERSION=' + pkgVer);
+            console.log('export MYWRT_PKG_RELEASE=' + pkgRel);
+          ")"
+          KEY_TMP="$(mktemp -d)"
+          trap 'rm -rf "${KEY_TMP}"' EXIT
+          printf '%s\n' "${APK_KEY}" > "${KEY_TMP}/apk.key.pem"
+          printf '%s\n' "${USIGN_KEY}" > "${KEY_TMP}/usign.sec"
+          chmod 600 "${KEY_TMP}/apk.key.pem" "${KEY_TMP}/usign.sec"
+
+          OPENWRT_SDK_DIR="/tmp/openwrt-sdk/openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64" \
+          MYWRT_SEMVER="${SEMVER}" \
+          MYWRT_CHANNEL="${CHANNEL}" \
+          MYWRT_APK_SIGN_KEY="${KEY_TMP}/apk.key.pem" \
+          MYWRT_USIGN_SEC_KEY="${KEY_TMP}/usign.sec" \
+          MYWRT_RELEASE_NOTES="${{ inputs.release_notes || format('MyWrt {0} signed pre-release', inputs.tag || github.ref_name) }}" \
+            ./scripts/build/build-packages.sh
+      - name: Publish GitHub Pre-release (do not overwrite existing release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "ERROR: Release ${TAG} already exists. Refusing to overwrite published release." >&2
+            exit 1
+          fi
+          gh release create "${TAG}" \
+            --target "${GITHUB_SHA}" \
+            --prerelease \
+            --title "MyWrt ${TAG} (Signed Pre-release)" \
+            --notes "Signed MyWrt pre-release ${TAG} (key: \`mywrt-dev-v1\`, commit: \`${GITHUB_SHA}\`)." \
+            dist/packages/*.apk \
+            dist/packages/manifest.json \
+            dist/packages/manifest.json.sig \
+            dist/packages/SHA256SUMS \
+            keys/mywrt-dev-v1.apk.pub.pem \
+            keys/mywrt-dev-v1.usign.pub \
+            install.sh

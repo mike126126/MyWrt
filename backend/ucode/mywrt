@@ -1,9 +1,64 @@
-// MyWrt core read-only rpcd ucode extension (/usr/share/rpcd/ucode/mywrt).
-// Registers the `mywrt` ubus object. No shell-injection surface, no write methods in alpha.1.
+// MyWrt core rpcd ucode extension (/usr/share/rpcd/ucode/mywrt).
+// Registers `mywrt` (read-only telemetry) and `mywrt.update` (authenticated update engine).
+// Strict parameter allowlists only; zero arbitrary shell execution or arbitrary URLs.
 'use strict';
 
 import { access, open, popen, readfile, glob } from 'fs';
 import { statvfs } from 'luci.core';
+
+const UPDATER = '/usr/libexec/mywrt/mywrt-updater';
+
+function shellquote(s) {
+	return `'${replace(s, "'", "'\\''")}'`;
+}
+
+function validChannel(v) {
+	return v == 'stable' || v == 'beta' || v == 'development';
+}
+
+function validSource(v) {
+	return v == 'auto' || v == 'official' || v == 'mirror';
+}
+
+function validVersion(v) {
+	return !v || match(v, /^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/) != null;
+}
+
+function validTaskId(v) {
+	return !v || match(v, /^[a-z]+-[0-9]+-[0-9]+$/) != null;
+}
+
+function runUpdaterJson(args) {
+	if (!access(UPDATER))
+		return { ok: false, error: 'mywrt-updater not installed' };
+	let cmd = UPDATER;
+	for (let a in args)
+		cmd += ' ' + shellquote(a);
+	const fd = popen(cmd + ' 2>/dev/null', 'r');
+	if (!fd)
+		return { ok: false, error: 'failed to invoke mywrt-updater' };
+	const raw = fd.read('all') || '';
+	fd.close();
+	try {
+		return json(raw);
+	} catch (e) {
+		return { ok: false, error: 'invalid updater json output', raw: trim(raw) };
+	}
+}
+
+function runUpdaterText(args) {
+	if (!access(UPDATER))
+		return '';
+	let cmd = UPDATER;
+	for (let a in args)
+		cmd += ' ' + shellquote(a);
+	const fd = popen(cmd + ' 2>/dev/null', 'r');
+	if (!fd)
+		return '';
+	const raw = fd.read('all') || '';
+	fd.close();
+	return raw;
+}
 
 function detectPkgManager() {
 	if (access('/usr/bin/apk'))
@@ -116,7 +171,6 @@ function readNeighbors() {
 				push(out, { ip, mac, device, state });
 		}
 		fd.close();
-		return out;
 	}
 	return out;
 }
@@ -151,7 +205,7 @@ function readPackages() {
 	return { package_manager: pm, packages: pkgs };
 }
 
-const methods = {
+const coreMethods = {
 	capabilities: {
 		call: function() {
 			const osr = readOsRelease();
@@ -160,7 +214,8 @@ const methods = {
 				version: osr.VERSION_ID || osr.VERSION || 'unknown',
 				arch: readArch(),
 				package_manager: detectPkgManager(),
-				luci_menu_type: access('/usr/share/luci/menu.d') ? 'js' : 'lua'
+				luci_menu_type: access('/usr/share/luci/menu.d') ? 'js' : 'lua',
+				updater_available: access(UPDATER) ? true : false
 			};
 		}
 	},
@@ -194,12 +249,119 @@ const methods = {
 
 	version: {
 		call: function() {
+			const st = runUpdaterJson(['status']);
 			return {
 				name: 'mywrt-core',
-				version: '0.1.0-alpha.1'
+				version: st?.current_version || '0.1.0-alpha.1-test.2',
+				apk_version: st?.apk_version || '0.1.0_alpha1-r2',
+				protocol_version: st?.protocol_version || '1'
 			};
 		}
 	}
 };
 
-return { mywrt: methods };
+const updateMethods = {
+	status: {
+		call: function() {
+			return runUpdaterJson(['status']);
+		}
+	},
+
+	check: {
+		args: { channel: 'development', version: '' },
+		call: function(request) {
+			const ch = request.args.channel || '';
+			const ver = request.args.version || '';
+			if (ch && !validChannel(ch))
+				return { ok: false, error: '无效的发布渠道' };
+			if (!validVersion(ver))
+				return { ok: false, error: '无效的版本号格式' };
+			return runUpdaterJson(['check', ch, ver]);
+		}
+	},
+
+	start: {
+		args: { channel: 'development', version: '', source: 'auto' },
+		call: function(request) {
+			const ch = request.args.channel || '';
+			const ver = request.args.version || '';
+			const src = request.args.source || 'auto';
+			if (ch && !validChannel(ch))
+				return { ok: false, error: '无效的发布渠道' };
+			if (!validVersion(ver))
+				return { ok: false, error: '无效的版本号格式' };
+			if (!validSource(src))
+				return { ok: false, error: '无效的下载源策略' };
+			return runUpdaterJson(['start', ch, ver, src]);
+		}
+	},
+
+	progress: {
+		args: { task_id: '' },
+		call: function(request) {
+			const tid = request.args.task_id || '';
+			if (!validTaskId(tid))
+				return { ok: false, error: '无效的任务 ID' };
+			return runUpdaterJson(['progress', tid]);
+		}
+	},
+
+	logs: {
+		args: { task_id: '' },
+		call: function(request) {
+			const tid = request.args.task_id || '';
+			if (!validTaskId(tid))
+				return { ok: false, error: '无效的任务 ID' };
+			return { ok: true, logs: runUpdaterText(['logs', tid]) };
+		}
+	},
+
+	cancel: {
+		args: { task_id: '' },
+		call: function(request) {
+			const tid = request.args.task_id || '';
+			if (!tid || !validTaskId(tid))
+				return { ok: false, error: '无效的任务 ID' };
+			return runUpdaterJson(['cancel', tid]);
+		}
+	},
+
+	history: {
+		call: function() {
+			const res = runUpdaterJson(['history']);
+			return { ok: true, items: type(res) == 'array' ? res : [] };
+		}
+	},
+
+	rollback: {
+		call: function() {
+			return runUpdaterJson(['rollback']);
+		}
+	},
+
+	preferences: {
+		args: { channel: '', source: '', auto_check: '' },
+		call: function(request) {
+			const args = ['preferences'];
+			if (request.args.channel) {
+				if (!validChannel(request.args.channel))
+					return { ok: false, error: '无效的发布渠道' };
+				push(args, '--channel', request.args.channel);
+			}
+			if (request.args.source) {
+				if (!validSource(request.args.source))
+					return { ok: false, error: '无效的下载源策略' };
+				push(args, '--source', request.args.source);
+			}
+			if (request.args.auto_check == '0' || request.args.auto_check == '1') {
+				push(args, '--auto-check', request.args.auto_check);
+			}
+			return runUpdaterJson(args);
+		}
+	}
+};
+
+return {
+	mywrt: coreMethods,
+	'mywrt.update': updateMethods
+};
