@@ -1,1 +1,43 @@
-{% include('themes/bootstrap/sysauth', { media: '/luci-static/bootstrap' }) %}
+{#
+ Adapted from the native LuCI login template, Apache-2.0.
+ Retain dispatcher authentication, form POST, and optional auth plugins.
+-#}
+{% include('header', { blank_page: true }) %}
+<div class="mywrt-login-shell">
+	<section class="mywrt-login-card">
+		<a href="/" class="mywrt-brand"><img src="/luci-static/mywrt/icons/logo.svg" width="48" height="48" alt="">MyWrt</a>
+		<p class="mywrt-context">使用 OpenWrt 路由器管理员账号验证系统功能</p>
+		{% if (auth_message): %}
+			<div class="alert-message warning">{{ auth_message }}</div>
+		{% elif (fuser): %}
+			<div class="alert-message error">{{ _('Invalid username and/or password! Please try again.') }}</div>
+		{% endif %}
+		<form method="post" class="cbi-map">
+			<label for="luci_username">{{ _('Username') }}</label>
+			<input name="luci_username" id="luci_username" type="text" autocomplete="username" value="{{ entityencode(duser, true) }}">
+			<label for="luci_password">{{ _('Password') }}</label>
+			<input name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+			{% if (auth_fields): %}
+				{% for (let field in auth_fields): %}
+					<label for="{{ entityencode(field.name, true) }}">{{ _(field.label ?? field.name) }}</label>
+					<input name="{{ entityencode(field.name, true) }}" id="{{ entityencode(field.name, true) }}" type="{{ entityencode(field.type ?? 'text', true) }}"
+						{% if (field.placeholder): %}placeholder="{{ entityencode(field.placeholder, true) }}"{% endif %}
+						{% if (field.inputmode): %}inputmode="{{ entityencode(field.inputmode, true) }}"{% endif %}
+						{% if (field.pattern): %}pattern="{{ entityencode(field.pattern, true) }}"{% endif %}
+						{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+						{% if (field.autocomplete): %}autocomplete="{{ entityencode(field.autocomplete, true) }}"{% endif %}
+						{% if (field.required): %}required{% endif %}>
+				{% endfor %}
+			{% endif %}
+			{% if (auth_html): %}{{ auth_html }}{% endif %}
+			{% if (auth_assets): %}
+				{% for (let asset in auth_assets): %}
+					{% if (asset.type == 'script'): %}<script src="{{ entityencode(asset.src, true) }}"></script>{% endif %}
+				{% endfor %}
+			{% endif %}
+			<button type="submit" class="btn cbi-button-positive important">{{ _('Log in') }}</button>
+		</form>
+		<a href="/">返回 MyWrt</a>
+	</section>
+</div>
+{% include('footer', { blank_page: true }) %}

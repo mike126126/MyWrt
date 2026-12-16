@@ -1,1 +1,10 @@
-{% include('themes/bootstrap/footer', { media: '/luci-static/bootstrap' }) %}
+{% if (!blank_page): %}
+		</div>
+		<footer class="mywrt-footer">
+			<span>MyWrt · {{ entityencode(version.distname ?? 'OpenWrt') }} {{ entityencode(version.distversion ?? '') }}</span>
+			<ul id="modemenu" style="display:none"></ul>
+		</footer>
+		<script>L.require('menu-mywrt')</script>
+{% endif %}
+	</body>
+</html>
