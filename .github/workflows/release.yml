@@ -69,9 +69,9 @@ jobs:
           npm run typecheck
           npm run lint
           npm run test
+          npx playwright install --with-deps chromium
           npm run build
           npm run build:mock
-          npx playwright install --with-deps chromium
           npm run test:e2e
       - name: Install SDK prerequisites
         run: sudo apt-get update -q && sudo apt-get install -y -q zstd build-essential gawk gettext libncurses-dev xsltproc rsync unzip file zip python3-setuptools shellcheck

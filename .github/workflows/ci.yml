@@ -34,10 +34,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test
-      - run: npm run build
-      - run: npm run build:mock
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run build:mock
       - name: Run Playwright E2E, Visual Diff & PWA tests
         run: npm run test:e2e
       - name: Upload visual comparison report

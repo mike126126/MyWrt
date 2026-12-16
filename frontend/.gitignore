@@ -4,3 +4,11 @@ dist-mock/
 test-results/
 playwright-report/
 *.tsbuildinfo
+
+# Derived from the exact approved SVG by npm run icons; never use stale PNGs.
+/public/icons/favicon-16.png
+/public/icons/favicon-32.png
+/public/icons/icon-192.png
+/public/icons/icon-512.png
+/public/icons/maskable-512.png
+/public/icons/apple-touch-icon-180.png

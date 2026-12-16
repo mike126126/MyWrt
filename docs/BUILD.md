@@ -1,7 +1,8 @@
 # 构建和发布
 
 使用目标 OpenWrt 25.12.6 rockchip/armv8 官方 SDK、Node.js 22、Python 3。
-`cd frontend && npm ci && npm run typecheck && npm run lint && npm run test && npm run build`。
+`cd frontend && npm ci && npx playwright install --with-deps chromium && npm run typecheck && npm run lint && npm run test && npm run build`。
+前端开发与构建前自动执行 `npm run icons`，直接渲染最终原始 SVG，生成本地 favicon/PWA PNG，不再使用旧图标。Playwright Chromium 仅在开发与 CI 环境安装，不进入路由器软件包。
 在仓库根目录设置 OPENWRT_SDK_DIR、MYWRT_SEMVER、MYWRT_PKG_VERSION、MYWRT_PKG_RELEASE 后执行 scripts/build/build-packages.sh。输出两个 APK、自包含 install.sh 和 SHA256SUMS。
 发布工作流使用 GitHub 自动提供的 GITHUB_TOKEN，无自定义 Secrets。先创建草稿、上传并核验资产摘要，再发布预发行版；不得覆盖已发布资产或标签。
 历史签名测试版本的文件只作为历史参考。实际构建、集成测试和 E20C 验收以可复核的日志为准。

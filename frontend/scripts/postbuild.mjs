@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
+import { createHash } from 'node:crypto'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const dist = join(root, '..', 'dist')
@@ -32,6 +33,9 @@ for (const rel of required) {
   }
 }
 
+// Verify the exact approved SVG survives the production build.
+if (createHash('sha256').update(readFileSync(join(dist, 'icons', 'logo.svg'))).digest('hex') !== '968120df61496ccb91b825c805a87c4e94da2c6480222add7840c46571e04cd9') throw new Error('Built logo differs from approved original')
+
 // Verify actual built icons, dimensions, opacity, color and maskable safe zone.
 const iconSizes = {"favicon-16.png":16,"favicon-32.png":32,"icon-192.png":192,"icon-512.png":512,"maskable-512.png":512,"apple-touch-icon-180.png":180}
 for (const [name, size] of Object.entries(iconSizes)) {
@@ -48,7 +52,7 @@ for (const [name, size] of Object.entries(iconSizes)) {
     }
   }
   if (white < size*size*.04) throw new Error('Missing visible logo: ' + name)
-  if (Math.max(Math.abs(png.data[0]-29),Math.abs(png.data[1]-30),Math.abs(png.data[2]-34)) > 3)
+  if (Math.max(Math.abs(png.data[0]-28),Math.abs(png.data[1]-30),Math.abs(png.data[2]-34)) > 3)
     throw new Error('Wrong approved background: ' + name)
 }
 console.log('Approved logo PNG sizes and maskable safe zone: PASS')

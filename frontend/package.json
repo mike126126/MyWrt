@@ -9,6 +9,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "npm run icons",
+    "predev:router": "npm run icons",
+    "prebuild": "npm run icons",
+    "prebuild:mock": "npm run icons",
     "dev": "vite --mode mock",
     "dev:router": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build && node scripts/postbuild.mjs",

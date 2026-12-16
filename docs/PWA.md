@@ -13,7 +13,9 @@
 
 旧版 manifest 和 Service Worker 仍以 /mywrt/ 为范围；该实现只用于历史过渡测试，不能作为新架构的验收依据。迁移时必须清理旧 MyWrt 专属注册与缓存，不得影响其他应用。
 
-## 已确认品牌资源
-- 来源：用户上传项目文件 `mywrt-logo.webp`（1024×1024）。源文件 SHA256: `058b15b8cce6c6f58ade07afc22a784143539c50234631ed1f5e828cc6bbb31e`。正式工程 SVG 是从原图白色轮廓采样得到的矢量派生，不是独立重新设计，背景取原图中位色 #1d1e22。原始 WebP 保留在项目来源，不在本次提交中复制。
-- 标准 192/512 PNG、iOS 180 PNG 和 16/32 favicon 保持原构图；maskable 512 图标按中心 88% 缩放标志，背景铺满，不预裁圆角，标志全部位于 Android maskable 半径 40% 安全区。主题内品牌图标用同一 SVG，CSS 仅调整显示尺寸及圆角。
-- 图标资源纳入生产构建静态白名单及尺寸/不透明度/安全区检查。根入口重构时保留同一套资源并更新引用基路径，不修改图形。不同平台已安装旧 PWA 的系统图标更新时机由浏览器/OS 决定。
+## 最终确认品牌资源（2026-12-16）
+
+- 唯一来源：用户提供的 `MyWrt-logo 最终确定版.zip`，不再使用旧 WebP 或手工描摹图。
+- `assets/brand/mywrt-logo.svg` 为 Illustrator 原始文件，按原字节复制至正式工程 `frontend/public/icons/logo.svg`。原始 AI 和 2134×2134 PNG 的归档及校验见 `assets/brand/README.md`。
+- 构建自动从此 SVG 渲染 16/32 favicon、180 iOS、192/512 标准 PWA 以及 512 maskable 图标。背景严格使用原稿 #1c1e22；普通图标不改变构图，maskable 仅做 88% 居中缩放以保留裁切安全区。
+- 禁止手工描摹或使用上一个 Logo 的 PNG。生产构建校验原始 SVG SHA256、PNG 尺寸、不透明度、背景与 maskable 安全区；图标加入静态缓存白名单。已安装 PWA 的系统图标刷新时机由浏览器/OS 决定。
