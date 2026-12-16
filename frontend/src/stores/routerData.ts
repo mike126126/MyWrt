@@ -67,6 +67,11 @@ export const useRouterDataStore = defineStore('routerData', () => {
     }
     const delta = computeThroughput(lastCounter, sample)
     lastCounter = sample
+    if (!delta) {
+      currentRxBytesPerSec.value = null
+      currentTxBytesPerSec.value = null
+      trafficHistory.value = []
+    }
     if (delta) {
       currentRxBytesPerSec.value = delta.rxBytesPerSec
       currentTxBytesPerSec.value = delta.txBytesPerSec

@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Recognize split FWX application packages; expose native firewall rule compatibility for device restrictions. Clear stale throughput on counter reset or interface change.
+
 - Bound root navigation timeout; detect actual native plugin menu paths; add authenticated conntrack capacity, live interface traffic and bounded system log views. Preserve native LuCI configuration confirmations; dedicated writes and historical/per-device accounting remain pending.
 
 ## [0.1.0-alpha.1-test.7] - released pre-release

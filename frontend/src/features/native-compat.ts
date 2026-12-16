@@ -7,6 +7,8 @@ const ROUTES: Readonly<Record<string, string>> = {
   "sessions": "status/realtime/connections",
   "peruser": "status/realtime/connections",
   "bind": "network/dhcp",
+  "black": "network/firewall/rules",
+  "mac": "network/firewall/rules",
   "wan": "network/network",
   "lan": "network/network",
   "dhcp": "network/dhcp",

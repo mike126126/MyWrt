@@ -18,3 +18,10 @@ describe('Native plugin route detection', () => {
       expect(safeNativePluginPath(url)).toBeUndefined()
   })
 })
+
+it('recognizes split FWX packages without inventing a menu', () => {
+  const packages = [{ name: 'luci-app-fwx-appfilter', version: '1' }]
+  const path = '/cgi-bin/luci/admin/fwx'
+  expect(pluginFeaturePath('appfilter', discoverApplications(packages, {}, [path]))).toBe(path)
+  expect(pluginFeaturePath('appfilter', discoverApplications(packages, {}, []))).toBeUndefined()
+})

@@ -25,3 +25,5 @@
 - P0：根导航网络请求最长等待 2.5 秒，路由器不可达时回退已缓存静态 Shell。
 - P1：读取实际 LuCI JSON 菜单，仅为已安装并检测到入口的插件提供管理链接；固定 IP 与通信规则使用原生 LuCI 确认流程。未完成专用写入、自动回滚及旧 Lua 菜单验证。
 - P2：新增内核 conntrack 总数/容量、接口计数器及现有实时采样、最近 200 条系统日志（最多 64 KiB）。历史持久采样、每终端准确流量排行、安全文件浏览、专用备份恢复仍待开发。不能将接口启动以来累计误称为今日流量。
+
+- test.8 follow-up: recognize split FWX packages, native firewall compatibility for device restrictions, clear throughput history when counters reset. Dedicated device restriction writes remain pending.

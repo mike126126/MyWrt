@@ -5,8 +5,13 @@
     "description": "透明代理与智能分流客户端",
     "category": "proxy",
     "adapterMode": "luci-js",
-    "packages": ["nikki", "luci-app-nikki"],
-    "initScripts": ["nikki"],
+    "packages": [
+      "nikki",
+      "luci-app-nikki"
+    ],
+    "initScripts": [
+      "nikki"
+    ],
     "luciPath": "/cgi-bin/luci/admin/services/nikki",
     "iconIndex": 2
   },
@@ -16,8 +21,16 @@
     "description": "应用识别与家长控制过滤引擎",
     "category": "filter",
     "adapterMode": "luci-js",
-    "packages": ["appfilter", "open-app-filter", "luci-app-oaf", "kmod-oaf"],
-    "initScripts": ["appfilter"],
+    "packages": [
+      "appfilter",
+      "open-app-filter",
+      "luci-app-oaf",
+      "kmod-oaf",
+      "luci-app-openappfilter"
+    ],
+    "initScripts": [
+      "appfilter"
+    ],
     "luciPath": "/cgi-bin/luci/admin/services/appfilter",
     "iconIndex": 4
   },
@@ -27,8 +40,14 @@
     "description": "点对点加密组网与远程访问",
     "category": "vpn",
     "adapterMode": "luci-js",
-    "packages": ["tailscale", "tailscaled", "luci-app-tailscale"],
-    "initScripts": ["tailscale"],
+    "packages": [
+      "tailscale",
+      "tailscaled",
+      "luci-app-tailscale"
+    ],
+    "initScripts": [
+      "tailscale"
+    ],
     "luciPath": "/cgi-bin/luci/admin/services/tailscale",
     "iconIndex": 2
   },
@@ -38,8 +57,17 @@
     "description": "FanchmWrt FWX 系列家长控制与终端管控扩展",
     "category": "fwx",
     "adapterMode": "luci-legacy",
-    "packages": ["fwx", "luci-app-fwx", "fwx-appfilter", "fwx-macfilter"],
-    "initScripts": ["fwx"],
+    "packages": [
+      "fwx",
+      "luci-app-fwx",
+      "fwx-appfilter",
+      "fwx-macfilter",
+      "luci-app-fwx-appfilter",
+      "luci-app-fwx-macfilter"
+    ],
+    "initScripts": [
+      "fwx"
+    ],
     "luciPath": "/cgi-bin/luci/admin/fwx",
     "iconIndex": 3
   },
@@ -49,7 +77,10 @@
     "description": "FanchmWrt 答题放行扩展",
     "category": "fwx",
     "adapterMode": "luci-legacy",
-    "packages": ["fwx-exam", "luci-app-fwx-exam"],
+    "packages": [
+      "fwx-exam",
+      "luci-app-fwx-exam"
+    ],
     "initScripts": [],
     "luciPath": "/cgi-bin/luci/admin/fwx/exam",
     "iconIndex": 10
@@ -60,8 +91,13 @@
     "description": "全网 DNS 广告与追踪过滤",
     "category": "filter",
     "adapterMode": "luci-js",
-    "packages": ["adguardhome", "luci-app-adguardhome"],
-    "initScripts": ["adguardhome"],
+    "packages": [
+      "adguardhome",
+      "luci-app-adguardhome"
+    ],
+    "initScripts": [
+      "adguardhome"
+    ],
     "luciPath": "/cgi-bin/luci/admin/services/adguardhome",
     "iconIndex": 4
   },
@@ -71,8 +107,13 @@
     "description": "公网 IP 变更自动同步域名解析",
     "category": "network",
     "adapterMode": "luci-js",
-    "packages": ["ddns-scripts", "luci-app-ddns"],
-    "initScripts": ["ddns"],
+    "packages": [
+      "ddns-scripts",
+      "luci-app-ddns"
+    ],
+    "initScripts": [
+      "ddns"
+    ],
     "luciPath": "/cgi-bin/luci/admin/services/ddns",
     "iconIndex": 2
   },
@@ -82,7 +123,10 @@
     "description": "局域网设备 Wake-on-LAN 远程开机",
     "category": "network",
     "adapterMode": "luci-js",
-    "packages": ["etherwake", "luci-app-wol"],
+    "packages": [
+      "etherwake",
+      "luci-app-wol"
+    ],
     "initScripts": [],
     "luciPath": "/cgi-bin/luci/admin/services/wol",
     "iconIndex": 9
