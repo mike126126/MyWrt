@@ -252,8 +252,8 @@ const coreMethods = {
 			const st = runUpdaterJson(['status']);
 			return {
 				name: 'mywrt-core',
-				version: st?.current_version || '0.1.0-alpha.1-test.2',
-				apk_version: st?.apk_version || '0.1.0_alpha1-r2',
+				version: st?.current_version || '0.1.0-alpha.1-test.3',
+				apk_version: st?.apk_version || '0.1.0_alpha1-r3',
 				protocol_version: st?.protocol_version || '1'
 			};
 		}
