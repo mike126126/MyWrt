@@ -26,4 +26,4 @@ OpenWrt 原生系统 (uHTTPd + ubus + rpcd + UCI + ucode + procd + LuCI)
 - **零额外常驻进程**：静态资源直接由 OpenWrt 原生 `uHTTPd` 在 `/www/mywrt/` 提供服务；后端能力通过 `rpcd-mod-ucode` 加载，不引入 Node/Go/Python/Docker。
 - **路由模式**：前端采用 `createWebHashHistory()`，无需修改 `uHTTPd` 的重写规则，也避免与 `/cgi-bin/luci` 冲突。
 - **生产与模拟严格隔离**：`src/api/index.ts` 通过 `import.meta.env.MODE === 'mock'` 编译期分支选择传输层；生产构建（`npm run build`）经 Rollup Tree-shaking 彻底移除 `src/api/mock/transport.ts`，并由 `scripts/postbuild.mjs` 自动审计。
-- **安全并存**：alpha.1 阶段独立部署在 `/mywrt/`，不覆盖 `/www/index.html`、不修改默认 LuCI 主题或任何 UCI 网络/系统配置。
+- **标准 LuCI 主题**：安装注册 MyWrt，保留当前主题；选择 MyWrt 后原管理首页通过主题模板进入 `/mywrt/` PWA。兼容页面使用独立的原生 LuCI 模板，系统主题设置可切换回其他主题。仅修改 `luci` 主题选项，不覆盖 `/www/index.html` 或任何网络配置。

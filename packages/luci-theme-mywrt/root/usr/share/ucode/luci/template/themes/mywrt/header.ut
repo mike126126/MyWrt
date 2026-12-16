@@ -1,0 +1,2 @@
+{% include('themes/bootstrap/header', { media: '/luci-static/bootstrap' }) %}
+<script src="/luci-static/mywrt/entry.js"></script>

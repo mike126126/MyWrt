@@ -3,9 +3,10 @@
 本文件对所有参与 MyWrt 开发的 AI 编程工具（包括 Antigravity、Codex 及其他工具）与人类开发者具有长期约束力。
 
 ## 1. 产品定位
-MyWrt 是基于 OpenWrt 原生系统能力（uHTTPd / ubus / rpcd / UCI / ucode）构建的全平台响应式 PWA 路由器管理应用，支持 OpenWrt、ImmortalWrt、FanchmWrt。
+MyWrt 是按 LuCI 标准主题机制安装、注册、选择、切换和卸载的全平台响应式 PWA 路由器管理主题，基于 OpenWrt 原生系统能力（uHTTPd / ubus / rpcd / UCI / ucode）构建，支持 OpenWrt、ImmortalWrt、FanchmWrt。
 - 手机、平板、电脑**全平台共享同一套 MyWrt 响应式 PWA 界面与业务逻辑**。
-- 禁止在电脑端自动跳转回原生 LuCI（原生 LuCI `/cgi-bin/luci` 仅保留作为独立应急入口）。
+- 安装注册 `luci.themes.MyWrt=/luci-static/mywrt`，保留现有主题；用户在 LuCI 系统设置选择 MyWrt 后，原管理首页进入 PWA。`/mywrt/` 为内部运行路径，非第二个默认管理入口。
+- 禁止按设备回退 LuCI；仅对显式兼容页面、主题切换及应急入口保留原生 LuCI，禁止全局重定向第三方插件/API/POST。卸载时恢复可用的已安装主题。
 - 零外部云服务强制依赖，本地局域网可独立完成管理。
 
 ## 2. 高保真原型保护（不可违反）

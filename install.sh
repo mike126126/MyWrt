@@ -27,7 +27,7 @@ case "${release}" in 25.12.*) ;; *) fail 'Only OpenWrt 25.12 APK is targeted in 
 [ "${distro}" = OpenWrt ] || fail 'Unverified firmware; do not force installation.'
 for cmd in apk jsonfilter sha256sum ubus uci; do command -v "${cmd}" >/dev/null 2>&1 || fail "Missing dependency: ${cmd}"; done
 apk --version | grep -Eq 'apk-tools 3\.' || fail 'APK v3 required.'
-for dep in rpcd rpcd-mod-ucode ucode ucode-mod-fs luci-base uhttpd uhttpd-mod-ubus; do
+for dep in rpcd rpcd-mod-ucode ucode ucode-mod-fs luci-base luci-theme-bootstrap uhttpd uhttpd-mod-ubus; do
 	apk info -e "${dep}" >/dev/null 2>&1 || fail "Missing required package: ${dep}. No unrelated packages changed."
 done
 printf 'MyWrt | %s | %s | %s\n' "${distro}" "${release}" "$(uname -m)"
@@ -55,4 +55,4 @@ if ! "${work}/mywrt-updater" run-sync "${CHANNEL}" "${VERSION}" "${SOURCE}" 0; t
 fi
 "${work}/mywrt-updater" progress
 LAN_IP="$(uci -q get network.lan.ipaddr | cut -d/ -f1 | awk '{print $1}')"
-printf 'MyWrt installed. Open http://%s/mywrt/ (use trusted HTTPS for login/PWA).\nNative LuCI remains available at /cgi-bin/luci.\n' "${LAN_IP:-router-ip}"
+printf 'MyWrt installed. Open http://%s/ and select MyWrt in System > System > Language and Style.\nThe current theme is preserved until you switch. Use trusted HTTPS for PWA.\n' "${LAN_IP:-router-ip}"

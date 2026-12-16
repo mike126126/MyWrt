@@ -1,0 +1,23 @@
+#!/bin/sh
+# Only manage the standard LuCI theme registration; never modify network settings.
+set -eu
+THEME=/luci-static/mywrt
+BOOTSTRAP=/luci-static/bootstrap
+case "${1:-}" in
+	register)
+		uci -q set luci.themes.MyWrt="$THEME"
+		uci commit luci
+		;;
+	unregister)
+		active="$(uci -q get luci.main.mediaurlbase || true)"
+		if [ "$active" = "$THEME" ]; then
+			# Bootstrap is a required dependency and is the guaranteed fallback.
+			[ -f /usr/share/ucode/luci/template/themes/bootstrap/header.ut ] || exit 1
+			uci set luci.main.mediaurlbase="$BOOTSTRAP"
+		fi
+		uci -q delete luci.themes.MyWrt || true
+		uci commit luci
+		;;
+	*) exit 2 ;;
+esac
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*

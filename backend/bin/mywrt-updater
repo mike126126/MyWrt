@@ -420,7 +420,7 @@ audit_apk_strict() {
 			esac
 		else
 			case "${relpath}" in
-				lib/apk/packages/luci-theme-mywrt.list|www/mywrt/*) ;;
+				lib/apk/packages/luci-theme-mywrt.list|www/mywrt/*|www/luci-static/mywrt/entry.js|etc/uci-defaults/30-luci-theme-mywrt|usr/libexec/mywrt/theme-register|usr/share/ucode/luci/template/themes/mywrt/header.ut|usr/share/ucode/luci/template/themes/mywrt/footer.ut|usr/share/ucode/luci/template/themes/mywrt/sysauth.ut) ;;
 				*) return 1 ;;
 			esac
 		fi
@@ -447,6 +447,18 @@ verify_installed_runtime() {
 	[ -f "${root_prefix}${MYWRT_WWW}/sw.js" ] || { task_log "${tdir}" "Validation failed: ${MYWRT_WWW}/sw.js missing"; return 1; }
 	[ -f "${root_prefix}${MYWRT_RPCD_UCODE}" ] || { task_log "${tdir}" "Validation failed: ${MYWRT_RPCD_UCODE} missing"; return 1; }
 	[ -f "${root_prefix}${MYWRT_RPCD_ACL}" ] || { task_log "${tdir}" "Validation failed: ${MYWRT_RPCD_ACL} missing"; return 1; }
+
+	# A standard theme requires templates and registry, not just the PWA files.
+	case "${expected_apk_version}" in
+		0.1.0_alpha1-r[1-4]) ;;
+		*)
+			[ -f "${root_prefix}/usr/share/ucode/luci/template/themes/mywrt/header.ut" ] &&
+			[ -f "${root_prefix}/www/luci-static/mywrt/entry.js" ] || return 1
+			if [ -z "${MYWRT_APK_ROOT}" ]; then
+				[ "$(uci -q get luci.themes.MyWrt)" = /luci-static/mywrt ] || return 1
+			fi
+			;;
+	esac
 
 	if [ "${MYWRT_SKIP_RPC_CHECK}" = "1" ]; then
 		task_log "${tdir}" "Runtime RPC check skipped (MYWRT_SKIP_RPC_CHECK=1 sandbox mode)."
@@ -636,6 +648,14 @@ perform_rollback() {
 	if [ -n "${prev_core}" ] && [ -n "${prev_ui}" ]; then
 		task_log "${tdir}" "Restoring previous verified packages (${prev_ver:-unknown})..."
 		add_ok=0
+		# Pre-theme test.4 cannot be an active LuCI theme after rollback.
+		case "${prev_apk_ver}" in
+			0.1.0_alpha1-r[1-4])
+				if [ -z "${MYWRT_APK_ROOT}" ] && [ -x /usr/libexec/mywrt/theme-register ]; then
+					/usr/libexec/mywrt/theme-register unregister >> "${tdir}/log.txt" 2>&1 || return 1
+				fi
+				;;
+		esac
 		if [ -f "${BACKUP_DIR}/SHA256SUMS" ] &&
 		   (cd "${BACKUP_DIR}" && sha256sum -c SHA256SUMS) >> "${tdir}/log.txt" 2>&1 &&
 		   audit_apk_strict "${prev_core}" core "${BACKUP_DIR}" &&
