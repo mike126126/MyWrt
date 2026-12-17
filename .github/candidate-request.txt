@@ -16,3 +16,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated Nikki native subscriptions
 # integrated reversible custom feed editing
 # integrated reversible existing cron pause and resume
+# fix custom source template formatting
