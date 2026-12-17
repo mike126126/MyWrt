@@ -351,6 +351,33 @@ const coreMethods = {
 	}
 };
 
+function isolationJson(action, mac, device) {
+	if (!access('/usr/bin/mywrt'))
+		return { ok: false };
+	if (action != 'capabilities' &&
+	    (!mac || !match(mac, /^[0-9A-Fa-f][02468aAcCeE](:[0-9A-Fa-f]{2}){5}$/) ||
+	     !device || !match(device, /^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/)))
+		return { ok: false };
+	let cmd = '/usr/bin/mywrt isolation ' + shellquote(action);
+	if (action != 'capabilities')
+		cmd += ' ' + shellquote(mac) + ' ' + shellquote(device);
+	const fd = popen(cmd + ' 2>/dev/null', 'r');
+	if (!fd)
+		return { ok: false };
+	const raw = fd.read('all') || '';
+	fd.close();
+	try { return json(raw); } catch (e) { return { ok: false }; }
+}
+const isolationMethods = {
+	capabilities: { call: function() { return isolationJson('capabilities'); } },
+	probe: { args: { mac: '', device: '' }, call: function(req) {
+		return isolationJson('probe', req.args.mac, req.args.device);
+	} },
+	stage: { args: { mac: '', device: '' }, call: function(req) {
+		return isolationJson('stage', req.args.mac, req.args.device);
+	} }
+};
+
 const updateMethods = {
 	status: {
 		call: function() {
@@ -454,5 +481,6 @@ const updateMethods = {
 
 return {
 	mywrt: coreMethods,
-	'mywrt.update': updateMethods
+	'mywrt.update': updateMethods,
+	'mywrt.isolation': isolationMethods
 };

@@ -79,6 +79,15 @@ jobs:
         run: |
           sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev
           bash scripts/tests/test-native-root.sh
+      - name: Verify deterministic early firewall isolation snippet
+        run: |
+          set -eu
+          sh backend/bin/mywrt isolation render 02:11:22:33:44:55 br-lan > /tmp/mywrt-isolation.nft
+          grep -F 'chain mywrt_iso_021122334455' /tmp/mywrt-isolation.nft
+          grep -F 'hook prerouting priority -310' /tmp/mywrt-isolation.nft
+          grep -F 'iifname "br-lan" ether saddr 02:11:22:33:44:55 counter drop' /tmp/mywrt-isolation.nft
+          test "$(sh backend/bin/mywrt isolation render 01:11:22:33:44:55 br-lan)" = '{"ok":false}'
+          test "$(sh backend/bin/mywrt isolation render 02:11:22:33:44:55 '../etc')" = '{"ok":false}'
       - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '

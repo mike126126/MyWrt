@@ -1,3 +1,4 @@
+import {isolationSpec} from '@/api/network-config'
 import {describe,expect,it,vi} from 'vitest'
 import {parseLanSubnet,validPool,portConflict,createNetworkConfigApi,restrictionDays} from '@/api/network-config'
 import {createUciTransaction,exactDeltas} from '@/api/uci-transaction'
@@ -57,4 +58,10 @@ describe('LAN pool and port-forward safety',()=>{
 it('validates weekday restrictions without implicit empty or duplicate schedules',()=>{
   expect(restrictionDays([5,1,3])).toEqual([1,3,5])
   for(const v of [[],[1,1],[7],[-1],[1.5]])expect(()=>restrictionDays(v)).toThrow()
+})
+
+it('only generates deterministic firewall include paths for unicast MAC and safe LAN device',()=>{
+ expect(isolationSpec('02:11:22:33:44:55','br-lan')).toMatchObject({section:'mywrt_iso_021122334455',values:{type:'nftables',position:'table-pre',path:'/etc/mywrt-isolation/iso_021122334455_br-lan.nft'}})
+ for(const mac of ['01:11:22:33:44:55','00:00:00:00:00:00','a;b'])expect(()=>isolationSpec(mac,'br-lan')).toThrow()
+ expect(()=>isolationSpec('02:11:22:33:44:55','../etc')).toThrow()
 })

@@ -40,6 +40,10 @@
 				"luci": [
 					"getInitList",
 					"getMountPoints"
+				],
+				"mywrt.isolation": [
+					"capabilities",
+					"probe"
 				]
 			}
 		}
@@ -53,6 +57,16 @@
 					"preferences",
 					"rollback",
 					"start"
+				]
+			}
+		}
+	},
+	"mywrt-isolation-write": {
+		"description": "Stage validated per-device firewall4 isolation snippets; activation requires native firewall write permissions",
+		"write": {
+			"ubus": {
+				"mywrt.isolation": [
+					"stage"
 				]
 			}
 		}

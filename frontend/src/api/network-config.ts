@@ -42,6 +42,17 @@ function parseRule(section:string,s:UciSection){
     sameFields(fields(s),managedRule(mac,scheduled?start:'',scheduled?stop:'',days))
   return valid?{section,mac,start,stop,scheduled,days,multi}:null
 }
+export function isolationSpec(macInput:string,device:string){
+  const mac=macInput.toUpperCase()
+  if(!/^[0-9A-F][02468ACE](:[0-9A-F]{2}){5}$/.test(mac)||mac==='00:00:00:00:00:00'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/.test(device))throw new ApiError('invalid','无效设备 MAC 或 LAN 接口')
+  const id=mac.replaceAll(':','').toLowerCase()
+  return {mac,device,section:'mywrt_iso_'+id,values:{type:'nftables',position:'table-pre',path:'/etc/mywrt-isolation/iso_'+id+'_'+device+'.nft',enabled:'1'}}
+}
+function isolationRow(section:string,s:UciSection){
+  const m=String(s.path??'').match(/^\/etc\/mywrt-isolation\/iso_([a-f0-9]{12})_([A-Za-z0-9][A-Za-z0-9_.-]{0,14})\.nft$/)
+  if(!m||s['.type']!=='include')return null
+  try{const row=isolationSpec(m[1]!.match(/../g)!.join(':'),m[2]!);return row.section===section&&sameFields(fields(s),row.values)?row:null}catch{return null}
+}
 function standardZones(sections:Record<string,UciSection>):boolean{
   const zones=Object.values(sections).filter(s=>s['.type']==='zone')
   const lan=zones.filter(s=>s.name==='lan'),wan=zones.filter(s=>s.name==='wan')
@@ -134,6 +145,33 @@ function changePlan(config:'network'|'dhcp'|'system',section:string,before:UciSe
 }
 export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
   const read=async(config:string)=>uciValues(await client.callRead('uci','get',{config}))
+  async function isolation(){
+    const [sections,leases,interfaces,cap]=await Promise.all([read('firewall'),client.callRead('luci-rpc','getDHCPLeases',{family:4}),client.callRead<{interface?:{interface?:string;l3_device?:string}[]}>('network.interface','dump'),client.callRead<{ok?:unknown}>('mywrt.isolation','capabilities')])
+    const device=interfaces.interface?.find(i=>i.interface==='lan')?.l3_device??''
+    const defaults=Object.values(sections).filter(s=>s['.type']==='defaults')
+    const safe=cap.ok===true&&standardZones(sections)&&defaults.length===1&&['flow_offloading','flow_offloading_hw'].every(k=>defaults[0]?.[k]===undefined||defaults[0]?.[k]==='0')&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/.test(device)
+    const rows=Object.entries(sections).map(([k,s])=>isolationRow(k,s)).filter(r=>r!==null).slice(0,128)
+    const status=await Promise.all(rows.map(async row=>{
+      try{const r=await client.callRead<{ok?:unknown;file_valid?:unknown;chain_present?:unknown}>('mywrt.isolation','probe',{mac:row.mac,device:row.device});return {...row,valid:r.ok===true&&r.file_valid===true,present:r.ok===true&&r.chain_present===true}}catch{return {...row,valid:false,present:false}}
+    }))
+    return {device,rows:status,candidates:parseLeaseCandidates(leases),safe,canWrite:await configPermissions(client,'firewall',['add','delete'])&&await client.checkAccess('ubus','mywrt.isolation','stage')}
+  }
+  async function setIsolation(mac:string,device:string,remove=false){
+    return tx.run(async()=>{
+      const row=isolationSpec(mac,device),all=await read('firewall')
+      if(remove){
+        if(!all[row.section]||!isolationRow(row.section,all[row.section]!))throw new ApiError('invalid','仅移除 MyWrt 独立隔离规则')
+        return {config:'firewall',method:'delete',args:{section:row.section},label:'解除设备网关隔离 '+row.mac,matches:raw=>exactDeltas(raw,'firewall',[['remove',row.section]]),verify:rows=>!Object.hasOwn(rows,row.section)}
+      }
+      const current=await isolation()
+      if(!current.safe||!current.canWrite||current.device!==device||!current.candidates.some(r=>r.mac===row.mac)||Object.hasOwn(all,row.section))throw new ApiError('unsupported','需标准 firewall4、关闭流量卸载及有效 LAN 租约')
+      const staged=await client.callWrite<{ok?:unknown}>('mywrt.isolation','stage',{mac:row.mac,device:row.device},{timeout:15000})
+      if(staged.ok!==true)throw new ApiError('invalid','内核规则语法或隔离文件校验失败')
+      return {config:'firewall',method:'add',args:{type:'include',name:row.section,values:row.values},label:'隔离设备网关 IP 流量 '+row.mac,
+        matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'firewall',[[cmd,row.section,'include'],...Object.entries(row.values).map(([k,v])=>['set',row.section,k,v])])),
+        verify:rows=>!!rows[row.section]&&!!isolationRow(row.section,rows[row.section]!)}
+    })
+  }
   async function restrictions(){
     const [sections,leases]=await Promise.all([read('firewall'),client.callRead('luci-rpc','getDHCPLeases',{family:4})])
     const rules=Object.entries(sections).map(([k,s])=>parseRule(k,s)).filter(r=>r!==null)
@@ -265,5 +303,5 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
         verify:sections=>remove?!Object.hasOwn(sections,section):!!sections[section]&&parseForward(section,sections[section]!).managed&&sameFields(fields(sections[section]!),values)}
     })
   }
-  return {restrictions,restrict,setting,setSetting,resetWanDns,pool,setPool,ports,setForward}
+  return {isolation,setIsolation,restrictions,restrict,setting,setSetting,resetWanDns,pool,setPool,ports,setForward}
 }
