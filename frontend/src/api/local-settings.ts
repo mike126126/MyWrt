@@ -16,6 +16,14 @@ export function ntpServers(value:string):string[] {
   if(!servers.length||servers.length>8||servers.some(s=>!validHost(s)||(/^[0-9.]+$/.test(s)&&!ipv4Dns(s))))throw new ApiError('invalid','请输入 1–8 个有效服务器域名或 IPv4 地址')
   return servers
 }
+export function parseTimezones(raw:unknown){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new ApiError('invalid','无法读取系统时区列表')
+  return Object.entries(raw).flatMap(([name,v])=>{
+    if(!v||typeof v!=='object'||!/^([A-Za-z0-9_+.-]+\/)*[A-Za-z0-9_+.-]+$/.test(name)||name.length>128)return []
+    const zone=v as {tzstring?:unknown;active?:unknown}
+    return typeof zone.tzstring==='string'&&zone.tzstring.length>0&&zone.tzstring.length<=128&&!/[\x00-\x1f\x7f]/.test(zone.tzstring)?[{name,tz:zone.tzstring,active:zone.active===true}]:[]
+  }).sort((a,b)=>a.name.localeCompare(b.name))
+}
 export const accountingService=(name:string)=>['vnstat','vnstatd','nlbwmon'].includes(name)
 const own=(o:object,k:string)=>Object.hasOwn(o,k)
 const keys=(s:UciSection)=>Object.keys(s).filter(k=>!k.startsWith('.')).sort().join(',')
@@ -88,14 +96,37 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
         verify:rows=>rows.ntp?.['.type']==='timeserver'&&JSON.stringify(rows.ntp.server)===JSON.stringify(servers)}
     })
   }
+  async function timezone(){
+    const [all,zones]=await Promise.all([read('system'),client.callRead('luci','getTimezones')])
+    const entries=Object.entries(all).filter(([,s])=>s['.type']==='system')
+    const s=entries.length===1?entries[0]![1]:undefined
+    return {zones:parseTimezones(zones),current:typeof s?.zonename==='string'?s.zonename:'',canWrite:!!s&&await configPermissions(client,'system',['set'])}
+  }
+  async function setTimezone(name:string){
+    return tx.run(async()=>{
+      const [all,raw]=await Promise.all([read('system'),client.callRead('luci','getTimezones')])
+      const entries=Object.entries(all).filter(([,s])=>s['.type']==='system')
+      const zone=parseTimezones(raw).find(z=>z.name===name)
+      if(!zone||entries.length!==1)throw new ApiError('unsupported','时区不存在或系统配置非标准')
+      const [section,s]=entries[0]!
+      if(!/^[A-Za-z0-9_]{1,64}$/.test(section)||Array.isArray(s.zonename)||Array.isArray(s.timezone))throw new ApiError('unsupported','系统配置非标准')
+      const values:Record<string,string>={}
+      if(s.zonename!==zone.name)values.zonename=zone.name
+      if(s.timezone!==zone.tz)values.timezone=zone.tz
+      if(!Object.keys(values).length)throw new ApiError('invalid','时区没有变化')
+      return {config:'system',method:'set',args:{section,values},label:'系统时区 '+zone.name,
+        matches:raw=>exactDeltas(raw,'system',Object.entries(values).map(([k,v])=>['set',section,k,v])),
+        verify:rows=>rows[section]?.['.type']==='system'&&rows[section]?.zonename===zone.name&&rows[section]?.timezone===zone.tz}
+    })
+  }
   async function services(){
-    const raw=await client.callRead<Record<string,unknown>>('luci','getInitList')
+    const raw=await client.callRead<Record<string,unknown>>('rc','list',{skip_running_check:true})
     if(!raw||typeof raw!=='object'||raw.error)throw new ApiError('unsupported','无法读取原生启动项')
     const canChange=await client.checkAccess('ubus','rc','init')&&await client.checkAccess('ubus','rc','list')
     return Object.entries(raw).flatMap(([name,value])=>{
       if(!/^[A-Za-z0-9_.-]{1,64}$/.test(name)||!value||typeof value!=='object')return []
-      const v=value as {enabled?:unknown;index?:unknown;stop?:unknown}
-      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.index==='number'||typeof v.index==='string'?String(v.index):'—',canChange:canChange&&accountingService(name)&&typeof v.enabled==='boolean'}]
+      const v=value as {enabled?:unknown;start?:unknown;stop?:unknown}
+      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.start==='number'&&Number.isInteger(v.start)?String(v.start):'—',canChange:canChange&&accountingService(name)&&typeof v.enabled==='boolean'}]
     }).sort((a,b)=>a.name.localeCompare(b.name))
   }
   async function setAccountingStartup(name:string,before:boolean,enabled:boolean){
@@ -125,5 +156,5 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
       return enabled
     })
   }
-  return {domains,addDomain,removeDomain,ntp,setNtp,services,setAccountingStartup}
+  return {domains,addDomain,removeDomain,ntp,setNtp,timezone,setTimezone,services,setAccountingStartup}
 }

@@ -17,7 +17,7 @@ export function projectWireless(rows:Record<string,UciSection>):WirelessRow[]{
       disabled:bool(s.disabled),hidden:bool(s.hidden),isolated:bool(s.isolate),
       guest:networks.length===1&&networks[0]==='guest',
       editable:nameOk(section)&&s.mode==='ap'&&validSsid(str(s.ssid))&&nameOk(str(s.device))&&networks.length===1&&
-        ['lan','guest'].includes(networks[0]??'')&&s.disabled!=='1'&&
+        ['lan','guest'].includes(networks[0]??'')&&(s.disabled===undefined||s.disabled==='0')&&
         (s.hidden===undefined||bool(s.hidden)!==null)&&
         (s.isolate===undefined||bool(s.isolate)!==null)}
   })
@@ -37,7 +37,7 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         const row=projectWireless(all).find(r=>r.section===before.section)
         if(!row?.editable||!before.editable||JSON.stringify(row)!==JSON.stringify(before))
           throw new ApiError('invalid','无线接口已变化或不支持编辑，请重新读取')
-        const source=all[row.section]!
+        const device=all[row.section]!.device,network=all[row.section]!.network
         if(!row.guest&&isolate!==(row.isolated===true))throw new ApiError('invalid','仅允许调整现有 guest 接口的客户端隔离')
         const values:Record<string,string>={}
         if(ssid!==row.ssid)values.ssid=ssid
@@ -47,8 +47,8 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         return {config:'wireless',verifyType:'wifi-iface',method:'set',args:{section:row.section,values},
           label:'无线接口 '+row.section+' · '+ssid,
           matches:raw=>exactDeltas(raw,'wireless',Object.entries(values).map(([k,v])=>['set',row.section,k,v])),
-          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===source.device&&
-            JSON.stringify(s.network)===JSON.stringify(source.network)&&Object.entries(values).every(([k,v])=>s[k]===v)}}
+          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===device&&
+            JSON.stringify(s.network)===JSON.stringify(network)&&Object.entries(values).every(([k,v])=>s[k]===v)}}
       })
     }
   }

@@ -9,6 +9,7 @@ import { createProbeApi } from './probes'
 import { createPluginConfigApi } from './plugin-config'
 import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
+import {createAdvancedStatusApi} from './advanced-status'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -519,6 +520,7 @@ export function createApiModules(client: ApiClient) {
     accounting: createAccountingApi(client),
     connections: createConnectionsApi(client),
     wireless: createWirelessApi(client,transaction),
+    advancedStatus: createAdvancedStatusApi(client),
     files: createFilesApi(client),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),

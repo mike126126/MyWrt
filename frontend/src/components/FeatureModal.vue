@@ -11,6 +11,7 @@ import RouterFilesView from './RouterFilesView.vue'
 import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import LocalSettingsView from './LocalSettingsView.vue'
 import WirelessConfigView from './WirelessConfigView.vue'
+import AdvancedStatusView from './AdvancedStatusView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
@@ -358,6 +359,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <LocalSettingsView v-else mode="domains" />
         </template>
 
+        <AdvancedStatusView v-else-if="activeFeature.id === 'ipv6' || activeFeature.id === 'admin'" :key="activeFeature.id" :mode="activeFeature.id" />
         <WirelessConfigView v-else-if="activeFeature.id === 'guest'" guest-only />
 
         <!-- Wireless readonly -->

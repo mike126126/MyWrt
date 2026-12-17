@@ -389,3 +389,19 @@ calluci rollback '{}'
 calluci revert '{"config":"wireless"}'
 calluci get '{"config":"wireless","type":"wifi-iface"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]["guest"]; assert v["ssid"]=="Old Guest" and v["hidden"]=="0" and v["isolate"]=="0",v'
 echo 'Pinned real rpcd: wireless scoped read, exact AP settings and rollback: PASS'
+
+# Native system timezone update changes both canonical fields and rolls back.
+cat >> "$fixture/config/system" <<'EOF'
+config system 'system'
+	option zonename 'UTC'
+	option timezone 'UTC0'
+EOF
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"system\",\"read\"],[\"system\",\"write\"]]}"
+calluci set '{"config":"system","section":"system","values":{"zonename":"Asia/Shanghai","timezone":"CST-8"}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert set(v)=={"system"} and sorted(v["system"])==sorted([["set","system","zonename","Asia/Shanghai"],["set","system","timezone","CST-8"]]),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci rollback '{}'
+calluci revert '{"config":"system"}'
+calluci get '{"config":"system","section":"system"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["zonename"]=="UTC" and v["timezone"]=="UTC0",v'
+echo 'Pinned real rpcd: system timezone pair and rollback: PASS'

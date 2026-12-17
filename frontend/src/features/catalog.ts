@@ -151,7 +151,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['lan', '局域网 · LAN', 'LAN 状态及现有子网 DHCP 地址池配置', 'lan', 'available'],
     ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['dhcp', 'DHCP 服务', 'DHCP 租期及局域网自定义 DNS', 'dhcp', 'available'],
-    ['ipv6', 'IPv6', '地址获取与前缀分配', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['ipv6', 'IPv6', '实际地址、委派前缀、路由与 DNS（只读）', 'configuration', 'available'],
     ['route', '静态路由', '目标网段、网关和接口', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
   buildGroup(2, '无线网络', 11, 1, [
@@ -185,9 +185,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(4, '路由器管理', 4, 0, [
     ['info', '设备信息', '固件、资源与运行时间', 'info', 'available'],
-    ['hostname', '系统配置', '系统主机名（时区仍由原生管理）', 'configuration', 'available'],
-    ['time', '时间同步', '路由器时间与现有 NTP 服务器列表', 'configuration', 'available'],
-    ['admin', '管理访问', 'HTTPS、SSH 和会话超时', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['hostname', '系统配置', '系统主机名', 'configuration', 'available'],
+    ['time', '时间同步', '路由器时间、时区及 NTP 服务器', 'configuration', 'available'],
+    ['admin', '管理访问', 'HTTPS、SSH 监听及认证配置概览（只读）', 'configuration', 'available'],
     ['services', '启动项', '查看开机自启及计量服务自启设置', 'configuration', 'available'],
     ['tasks', '计划任务', '按指定时间执行维护任务', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
   ]),

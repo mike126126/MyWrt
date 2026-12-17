@@ -63,3 +63,5 @@
 - Tailscale 标准 OpenWrt settings 配置投影（UDP 端口、防火墙模式、日志开关），不读取 state 文件或认证密钥，不推断 Tailnet 连接。启动项专用写入仅限已安装 vnStat/nlbwmon 自启；原生 rc.list/rc.init ACL，显式确认、共享事务互斥、软件包状态及 UCI 暂存检查，执行后必须重新读取自启状态（原生 rc.init 不保证子进程成功）；不启动或停止当前服务。
 
 - 无线专用编辑：只编辑现有启用的标准 LAN/guest AP 的 SSID、隐藏状态及 guest 客户端隔离，保留密码、认证、网络归属和射频。必须确认备用管理连接、使用共享 UCI 事务及精确回滚；无无线硬件/配置或非标准接口不开放写入。不创建访客网络，不声称客户端隔离等于防火墙隔离。
+
+- 专用系统时区编辑使用原生 LuCI getTimezones 的确切 zonename/timezone 配对与 UCI 确认回滚，不直接设置系统时钟；启动项读取改用当前 OpenWrt 原生 rc.list（skip_running_check），与写后验证接口一致。IPv6 页面展示 netifd 实际地址、委派/分配前缀、默认路由、DNS；管理访问展示原生 uHTTPd / Dropbear 配置投影，保持只读，避免影响管理可达性。

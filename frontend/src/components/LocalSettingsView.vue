@@ -7,6 +7,8 @@ const props=defineProps<{mode:'domains'|'time'|'services'}>()
 const auth=useAuthStore()
 const dns=ref<Awaited<ReturnType<typeof api.localSettings.domains>>|null>(null)
 const ntp=ref<Awaited<ReturnType<typeof api.localSettings.ntp>>|null>(null)
+const timezone=ref<Awaited<ReturnType<typeof api.localSettings.timezone>>|null>(null)
+const zone=ref(''),zoneError=ref('')
 const services=ref<Awaited<ReturnType<typeof api.localSettings.services>>>([])
 const name=ref(''),ip=ref(''),servers=ref(''),search=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
@@ -18,10 +20,18 @@ let active=true
 let timer:ReturnType<typeof setInterval>|undefined
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
-  busy.value=true;error.value='';startupEdit.value=null
+  busy.value=true;error.value='';zoneError.value='';startupEdit.value=null
   try {
     if(props.mode==='domains'){const v=await api.localSettings.domains();if(active&&auth.canManage)dns.value=v}
-    else if(props.mode==='time'){const v=await api.localSettings.ntp();if(active&&auth.canManage){ntp.value=v;servers.value=v.servers.join('\n')}}
+    else if(props.mode==='time'){
+      const [n,z]=await Promise.allSettled([api.localSettings.ntp(),api.localSettings.timezone()])
+      if(active&&auth.canManage){
+        if(n.status==='fulfilled'){ntp.value=n.value;servers.value=n.value.servers.join('\n')}
+        else error.value=describeError(n.reason)
+        if(z.status==='fulfilled'){timezone.value=z.value;zone.value=z.value.current}
+        else zoneError.value=describeError(z.reason)
+      }
+    }
     else {const v=await api.localSettings.services();if(active&&auth.canManage)services.value=v}
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active)busy.value=false}
@@ -40,7 +50,7 @@ function saveStartup(){
   void perform(()=>api.localSettings.setAccountingStartup(edit.name,edit.enabled,!edit.enabled),'已重新读取并核对自启状态；当前服务运行状态未修改。')
 }
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
-onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;ntp.value=null;services.value=[]})
+onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;ntp.value=null;timezone.value=null;services.value=[]})
 </script>
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式开放。</p>
@@ -74,12 +84,24 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;n
         </template>
         <p v-else class="sub">多实例或非标准配置、无写权限时只读。</p>
       </template>
-      <template v-else-if="mode==='time'&&ntp">
-        <div class="row between line"><small>路由器时间（转换为浏览器时区）</small><span>{{ ntp.timestamp?new Date(ntp.timestamp*1000).toLocaleString():'未知' }}</span></div>
-        <div class="row between line"><small>NTP 客户端配置</small><span>{{ ntp.enabled===null?'未知':ntp.enabled?'启用':'关闭' }}</span></div>
-        <p class="sub">只更换现有 NTP 的服务器列表，不修改系统时间、时区或 NTP 服务开关。</p>
-        <label>服务器（每行一个）<textarea v-model="servers" rows="5" :disabled="busy||!ntp.supported||!ntp.canWrite" /></label>
-        <button class="primary" :disabled="busy||!ntp.supported||!ntp.canWrite||!servers.trim()" @click="perform(()=>api.localSettings.setNtp(servers),'临时应用，核对后确认')">临时保存 NTP</button>
+      <template v-else-if="mode==='time'">
+        <template v-if="ntp">
+          <div class="row between line"><small>路由器时间（转换为浏览器时区）</small><span>{{ ntp.timestamp?new Date(ntp.timestamp*1000).toLocaleString():'未知' }}</span></div>
+          <div class="row between line"><small>NTP 客户端配置</small><span>{{ ntp.enabled===null?'未知':ntp.enabled?'启用':'关闭' }}</span></div>
+          <p class="sub">只更换现有 NTP 的服务器列表，不修改系统时间、时区或 NTP 服务开关。</p>
+          <label>服务器（每行一个）<textarea v-model="servers" rows="5" :disabled="busy||!ntp.supported||!ntp.canWrite" /></label>
+          <button class="primary" :disabled="busy||!ntp.supported||!ntp.canWrite||!servers.trim()" @click="perform(()=>api.localSettings.setNtp(servers),'临时应用，核对后确认')">临时保存 NTP</button>
+        </template>
+        <p v-if="zoneError" class="banner">{{ zoneError }}</p>
+        <div v-if="timezone" class="entry">
+          <h3>系统时区</h3>
+          <p class="sub">当前：{{ timezone.current||'未知' }}。修改会影响本地时间显示及按当地时间运行的计划任务，不直接设置系统时钟。</p>
+          <select v-model="zone" aria-label="系统时区" :disabled="busy||!timezone.canWrite">
+            <option value="">请选择时区</option>
+            <option v-for="z in timezone.zones" :key="z.name" :value="z.name">{{ z.name }}</option>
+          </select>
+          <button class="primary" :disabled="busy||!timezone.canWrite||!zone||zone===timezone.current" @click="perform(()=>api.localSettings.setTimezone(zone),'临时时区配置已应用，请核对后确认')">临时应用时区</button>
+        </div>
       </template>
       <template v-else-if="mode==='services'">
         <p class="sub">开机自启不等同于当前运行。仅允许修改已安装 vnStat / nlbwmon 计量服务的开机自启，不会立即启动、停止或重启服务。其他服务使用原生页面。</p>

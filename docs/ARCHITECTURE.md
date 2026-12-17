@@ -74,3 +74,5 @@ Nikki 专用写入使用有限 UCI 类型读取与精确单 MAC 规则校验，�
 终端当前连接读取现有 LuCI getConntrackList（不新增权限），先检查实际内核计数上限，仅匹配当前在线唯一 IPv4 的原始方向源/目的地址；不根据代理或 NAT 猜测归属，不将 nlbwmon 累计数误作实时会话。
 
 无线配置仅通过原生 wireless ACL 的 wifi-iface 类型读取，界面投影不保存密码。仅对现有启用 LAN/guest AP 写入 ssid/hidden/guest isolate；拒绝非标准结构、状态变化及无效 UTF-8 长度。实际无线重载与客户端恢复需真机专项验证。
+
+时区仅使用 LuCI 原生时区列表中的配对值，提交 zonename/timezone 两字段并核对；启动项读取使用 rc.list，不执行每个服务的运行检查。IPv6 和管理访问页只显示原生数据及显式未知值，不读取密钥、不改变网络及管理入口。

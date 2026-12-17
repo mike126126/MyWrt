@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {canonicalDomain,hasDomainConflict,ntpServers,accountingService} from '@/api/local-settings'
+import {canonicalDomain,hasDomainConflict,ntpServers,accountingService,parseTimezones} from '@/api/local-settings'
 describe('Local DNS and NTP validation',()=>{
   it('normalizes DNS names and rejects unsafe or ambiguous input',()=>{
     expect(canonicalDomain(' NAS.Example.COM. ')).toBe('nas.example.com')
@@ -16,4 +16,8 @@ describe('Local DNS and NTP validation',()=>{
 it('restricts startup writes to known accounting providers',()=>{
   for(const n of ['vnstat','vnstatd','nlbwmon'])expect(accountingService(n)).toBe(true)
   for(const n of ['network','firewall','rpcd','uhttpd','dropbear','nikki','../vnstat','vnstat;id'])expect(accountingService(n)).toBe(false)
+})
+
+it('accepts only actual structured timezone entries',()=>{
+  expect(parseTimezones({'Asia/Shanghai':{tzstring:'CST-8',active:true},'../bad path':{tzstring:'x'},'bad':{tzstring:'x\n'}})).toEqual([{name:'Asia/Shanghai',tz:'CST-8',active:true}])
 })
