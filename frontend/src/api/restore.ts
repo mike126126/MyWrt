@@ -4,7 +4,12 @@ import {inspectBackup,type BackupEntry} from './backup-inspect'
 import {noChanges,type UciTransaction} from './uci-transaction'
 const DEST='/tmp/backup.tar.gz'
 const invalid=(s:string):never=>{throw new ApiError('invalid',s)}
-export function validateRestoreEntries(entries:BackupEntry[]){
+export function validateRestoreEntries(entries:BackupEntry[],allowed?:Set<string>){
+  if(allowed){
+    const files=entries.filter(e=>!e.directory)
+    if(!files.length||files.some(e=>!allowed.has(e.path))||entries.some(e=>e.directory&&!files.some(f=>f.path.startsWith(e.path+'/'))))throw new ApiError('unsupported','完整归档必须匹配当前设备原生备份清单')
+    return
+  }
   // The first dedicated restore intentionally accepts config-only archives.
   // Full system backups, custom scripts and links remain in native LuCI.
   if(!entries.some(e=>!e.directory&&e.path.startsWith('etc/config/'))||
@@ -12,6 +17,16 @@ export function validateRestoreEntries(entries:BackupEntry[]){
         !/^etc\/config\/[A-Za-z0-9_.-]{1,128}$/.test(e.path))||
       entries.some(e=>e.directory&&!['etc','etc/config'].includes(e.path)))
     throw new ApiError('unsupported','专用恢复仅支持 /etc/config 中普通配置文件的归档；完整备份请使用原生恢复')
+}
+export function parseNativeBackupList(stdout:string){
+  if(!stdout.trim()||stdout.length>524288)invalid('原生备份清单无效')
+  const result=new Set<string>()
+  for(const line of stdout.split(/\r?\n/).filter(Boolean)){
+    const path=line.replace(/^\//,'')
+    if(!line.startsWith('/')||path.length>512||/[\x00-\x1f\x7f\\]/.test(path)||path.split('/').some(s=>!s||s==='.'||s==='..'))invalid('原生清单路径异常')
+    result.add(path)
+  }
+  return result
 }
 export function matchTarListing(stdout:string,entries:BackupEntry[]):boolean{
   if(stdout.length>524288)return false
@@ -38,11 +53,25 @@ export function createRestoreApi(client:ApiClient,tx:UciTransaction){
     try{await client.callRead('file','lstat',{path:DEST});return false}
     catch(e){if(e instanceof ApiError&&e.kind==='not-found')return true;throw e}
   }
+  async function validate(entries:BackupEntry[]){
+    try{validateRestoreEntries(entries);return 'config' as const}catch(e){if(!(e instanceof ApiError)||e.kind!=='unsupported')throw e}
+    const allowed=parseNativeBackupList(await exec('/sbin/sysupgrade',['--list-backup']))
+    validateRestoreEntries(entries,allowed)
+    // The native list is necessary but not sufficient: never restore through existing links or special files.
+    const checked=new Set<string>()
+    for(const e of entries){let path='';const parts=e.path.split('/');for(let i=0;i<parts.length;i++){
+      path+='/'+parts[i];if(checked.has(path))continue
+      const expected=i===parts.length-1&&!e.directory?'file':'directory'
+      try{const st=await client.callRead<{type?:string}>('file','lstat',{path});if(st.type!==expected)invalid('现有文件或目录类型不匹配：'+path)}catch(err){if(!(err instanceof ApiError)||err.kind!=='not-found')throw err}
+      checked.add(path)
+    }}
+    return 'native-list' as const
+  }
   return {
     async prepare(file:Blob,signal?:AbortSignal){
       const entries=await inspectBackup(file,signal)
-      validateRestoreEntries(entries)
-      return {entries,sha256:await sha256(file)}
+      const scope=await validate(entries)
+      return {entries,scope,sha256:await sha256(file)}
     },
     async restore(file:Blob,expectedDigest:string,confirmation:string,signal?:AbortSignal){
       if(confirmation!=='RESTORE'||!(/^[0-9a-f]{64}$/.test(expectedDigest)))invalid('缺少明确恢复确认')
@@ -52,7 +81,7 @@ export function createRestoreApi(client:ApiClient,tx:UciTransaction){
         const same=()=>{if(client.currentSession!==sid||signal?.aborted)throw new ApiError('aborted','会话已改变或操作已取消，需核对结果')}
         const status=await client.callRead<Record<string,unknown>>('mywrt.update','status')
         if(status.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(status.state))||!noChanges(await client.callRead('uci','changes')))invalid('存在软件包操作或未提交配置')
-        const entries=await inspectBackup(file,signal);validateRestoreEntries(entries)
+        const entries=await inspectBackup(file,signal);await validate(entries)
         if(await sha256(file)!==expectedDigest)invalid('文件摘要已变化')
         const tar=['-tzf',DEST],apply=['--restore-backup',DEST]
         if(!await client.checkAccess('cgi-io','upload','write')||!await client.checkAccess('file',DEST,'write')||
@@ -80,6 +109,7 @@ export function createRestoreApi(client:ApiClient,tx:UciTransaction){
         if(digest!==expectedDigest)invalid('服务器归档摘要变化，禁止恢复')
         same()
         if(!noChanges(await client.callRead('uci','changes')))invalid('出现其他暂存配置，禁止恢复')
+        await validate(entries)
         same()
         await exec('/sbin/sysupgrade',apply,60000)
         // Native success is an extraction acknowledgment, not an operational

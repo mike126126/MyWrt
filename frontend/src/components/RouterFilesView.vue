@@ -3,7 +3,7 @@ import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { api } from '@/api'
 import { ApiError,describeError } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
-import { FILE_ROOTS,filePage,type RouterFile } from '@/api/router-files'
+import { FILE_ROOTS,filePage,HARBOR_DOWNLOAD_LIMIT,HARBOR_UPLOAD_LIMIT,type RouterFile } from '@/api/router-files'
 import { formatBytes } from '@/utils/format'
 import { inspectBackup,type BackupEntry } from '@/api/backup-inspect'
 const props=defineProps<{mode:'harbor'|'backup'}>()
@@ -18,10 +18,11 @@ let active=true
 const archiveEntries=ref<BackupEntry[]>([])
 const restoreFile=ref<File|null>(null),restoreDigest=ref(''),restoreConfirmation=ref(''),restoreAck=ref(false),restoreError=ref('')
 function clearRestore(){restoreFile.value=null;restoreDigest.value='';restoreConfirmation.value='';restoreAck.value=false;restoreError.value=''}
+const largeDownload=ref(false),largeUpload=ref(false)
 const mutable=ref(false),operation=ref<'upload'|'mkdir'|'edit'|'rename'|'remove'|null>(null)
 const target=ref(''),newName=ref(''),content=ref(''),original=ref(''),upload=ref<File|null>(null),ack=ref(false),editReady=ref(false)
 function clearEditor(){operation.value=null;target.value='';newName.value='';content.value='';original.value='';upload.value=null;ack.value=false;editReady.value=false}
-watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;clearEditor();clearRestore();busy.value=false}})
+watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;largeDownload.value=false;largeUpload.value=false;clearEditor();clearRestore();busy.value=false}})
 async function inspectLocal(event:Event){
   const el=event.target as HTMLInputElement
   const file=el.files?.[0];el.value='';archiveEntries.value=[];clearRestore()
@@ -58,7 +59,7 @@ async function work(fn:(c:AbortController)=>Promise<void>){
   finally{if(!c.signal.aborted&&active)busy.value=false}
 }
 async function list(next:string){
-  await work(async c=>{preview.value=null;clearEditor();mutable.value=false;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value='';page.value=1;mutable.value=await api.harbor.canModify(next)}})
+  await work(async c=>{preview.value=null;clearEditor();mutable.value=false;largeDownload.value=false;largeUpload.value=false;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value='';page.value=1;mutable.value=await api.harbor.canModify(next);if(next==='/mnt'||next.startsWith('/mnt/')){const [dl,ul]=await Promise.allSettled([api.files.largeDownloadAllowed(),api.harbor.largeUploadAllowed(next)]);if(active&&!c.signal.aborted&&auth.canManage){largeDownload.value=dl.status==='fulfilled'&&dl.value;largeUpload.value=ul.status==='fulfilled'&&ul.value}}}})
 }
 async function changeRoot(){
   const old=FILE_ROOTS.find(r=>path.value===r.path||path.value.startsWith(r.path+'/'))?.path
@@ -96,8 +97,9 @@ async function submit(){
     else if(op==='rename')await api.harbor.rename(dir,target.value,newName.value)
     else if(op==='remove')await api.harbor.remove(dir,target.value)
     else if(op==='upload'){
-      if(!upload.value||upload.value.size>65536)throw new ApiError('invalid','请选择 64 KiB 以内文件')
-      await api.harbor.save(dir,newName.value,new Uint8Array(await upload.value.arrayBuffer()))
+      if(!upload.value||upload.value.size>(largeUpload.value?HARBOR_UPLOAD_LIMIT:65536))throw new ApiError('invalid','文件超过当前上传容量')
+      if(upload.value.size>65536)await api.harbor.uploadLarge(dir,newName.value,upload.value)
+      else await api.harbor.save(dir,newName.value,new Uint8Array(await upload.value.arrayBuffer()))
     }else await api.harbor.save(dir,target.value,new TextEncoder().encode(content.value),original.value)
     if(!c.signal.aborted&&auth.canManage){
       clearEditor();preview.value=null
@@ -144,13 +146,13 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
     <p v-if="error" class="banner error" role="alert">{{ error }}</p>
     <p v-if="message" class="banner" role="status">{{ message }}</p>
     <template v-if="mode==='harbor'">
-      <p class="sub">Harbor · 原生 ACL 文件管理。系统目录只读；挂载目录支持小文件下载。仅在 root 所有且其他用户不可写的 /mnt 子目录开放写操作，文件大小上限 64 KiB。</p>
+      <p class="sub">Harbor · 原生 ACL 文件管理。系统目录只读；挂载目录支持小文件下载。仅在 root 所有且其他用户不可写的 /mnt 子目录开放写操作，文本编辑上限 64 KiB。已核对原生 CGI 版本时，下载最多 32 MiB、上传最多 8 MiB。</p>
       <select v-model="root" aria-label="文件管理根目录" :disabled="busy" @change="changeRoot">
         <option v-for="r in FILE_ROOTS" :key="r.path" :value="r.path">{{ r.label }}</option>
       </select>
       <div class="row between line"><small>{{ path }}</small><button class="link" :disabled="busy||path===root" @click="parent">上一级</button></div>
       <div v-if="mutable" class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="pill" :disabled="busy" @click="begin('upload')">上传文件</button>
+        <button class="pill" :disabled="busy" @click="begin('upload')">上传文件（{{ largeUpload?'8 MiB':'64 KiB' }}）</button>
         <button class="pill" :disabled="busy" @click="begin('mkdir')">新建目录</button>
       </div>
       <input v-model="query" type="search" placeholder="筛选文件">
@@ -159,9 +161,9 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
       <div v-for="e in filtered.rows" :key="e.name" class="entry row between">
         <button class="link" :disabled="busy||(e.type!=='directory'&&(e.type!=='file'||path.startsWith('/etc/config')||e.size===null||e.size>65536))" @click="open(e)">{{ e.type==='directory'?'目录 · ':'' }}{{ e.name }}</button>
         <small>{{ e.type==='file'?formatBytes(e.size):e.type }}</small>
-        <button v-if="(path==='/mnt'||path.startsWith('/mnt/'))&&e.type==='file'&&e.size!==null&&e.size<=65536" class="link" :disabled="busy" @click="downloadFile(e)">下载</button>
-        <template v-if="mutable&&(e.type==='directory'||(e.type==='file'&&e.size!==null&&e.size<=65536))">
-          <button v-if="e.type==='file'" class="link" :disabled="busy" @click="begin('edit',e)">编辑</button>
+        <button v-if="(path==='/mnt'||path.startsWith('/mnt/'))&&e.type==='file'&&e.size!==null&&e.size<=(largeDownload?HARBOR_DOWNLOAD_LIMIT:65536)" class="link" :disabled="busy" @click="downloadFile(e)">下载</button>
+        <template v-if="mutable&&(e.type==='directory'||(e.type==='file'&&e.size!==null&&e.size<=HARBOR_DOWNLOAD_LIMIT))">
+          <button v-if="e.type==='file'&&e.size!==null&&e.size<=65536" class="link" :disabled="busy" @click="begin('edit',e)">编辑</button>
           <button class="link" :disabled="busy" @click="begin('rename',e)">重命名</button>
           <button class="link" :disabled="busy" @click="begin('remove',e)">删除</button>
         </template>
@@ -195,7 +197,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
       </div>
       <p v-if="restoreError" class="banner">{{ restoreError }}</p>
       <div v-if="restoreFile&&restoreDigest" class="entry">
-        <b>专用配置恢复（仅 /etc/config）</b>
+        <b>专用备份恢复（配置文件或当前设备原生清单）</b>
         <small style="overflow-wrap:anywhere">SHA256 {{ restoreDigest }}</small>
         <p class="sub">将上传到 OpenWrt 原生恢复暂存路径，并核对服务器 SHA256 与 tar 文件清单，再调用原生 sysupgrade --restore-backup。不自动重启。此操作不可自动回滚，可能覆盖网络及认证配置；必须是你信任的当前设备兼容备份。</p>
         <label class="row"><input v-model="restoreAck" type="checkbox" :disabled="busy">我已下载当前配置备份、有备用管理连接并理解恢复风险</label>
@@ -203,7 +205,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
         <button class="primary" :disabled="busy||!restoreAck||restoreConfirmation!=='RESTORE'" @click="restore">执行配置恢复</button>
         <button class="pill" :disabled="busy" @click="clearRestore">取消</button>
       </div>
-      <p class="sub">完整系统备份、特殊文件及非标准归档仍使用原生 LuCI 恢复；不要并发执行恢复操作。</p>
+      <p class="sub">包含特殊文件、非标准归档或不匹配当前设备原生备份清单的备份仍使用原生 LuCI 恢复；不要并发执行恢复操作。</p>
       <a class="link" href="/cgi-bin/luci/admin/system/flash">打开原生备份恢复页面</a>
     </template>
   </template>

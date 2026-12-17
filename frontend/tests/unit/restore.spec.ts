@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {validateRestoreEntries,matchTarListing} from '@/api/restore'
+import {validateRestoreEntries,matchTarListing,parseNativeBackupList} from '@/api/restore'
 describe('Restricted configuration restore',()=>{
   const entries=[{path:'etc/config',size:0,directory:true},{path:'etc/config/network',size:10,directory:false}]
   it('allows config-only ordinary entries and exact server archive listing',()=>{
@@ -11,4 +11,11 @@ describe('Restricted configuration restore',()=>{
     for(const path of ['etc/passwd','etc/config/../shadow','etc/config/sub/nested','usr/bin/anything'])expect(()=>validateRestoreEntries([...entries,{path,size:2,directory:false}])).toThrow()
     expect(()=>validateRestoreEntries([{path:'etc/config',size:0,directory:true}])).toThrow()
   })
+})
+
+it('accepts additional regular files only when explicitly present in the device backup list',()=>{
+  const allowed=parseNativeBackupList('/etc/config/network\n/etc/dropbear/dropbear_rsa_host_key\n')
+  expect(()=>validateRestoreEntries([{path:'etc/config/network',size:1,directory:false},{path:'etc/dropbear/dropbear_rsa_host_key',size:2,directory:false}],allowed)).not.toThrow()
+  expect(()=>validateRestoreEntries([{path:'etc/shadow',size:3,directory:false}],allowed)).toThrow()
+  expect(()=>parseNativeBackupList('/etc/../shadow')).toThrow()
 })

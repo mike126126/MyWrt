@@ -1,6 +1,6 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
-import {safeFilePath,safeFileName} from './router-files'
+import {safeFilePath,safeFileName,patchedCgiIo,HARBOR_UPLOAD_LIMIT,HARBOR_DOWNLOAD_LIMIT} from './router-files'
 import {noChanges,type UciTransaction} from './uci-transaction'
 type Stat={type?:string;uid?:number;mode?:number;size?:number;inode?:number;mtime?:number;ctime?:number}
 const LIMIT=65536
@@ -11,9 +11,9 @@ export function mutableMountPath(path:string):boolean{
 export function trustedDirectory(s:Stat):boolean{
   return s.type==='directory'&&s.uid===0&&typeof s.mode==='number'&&Number.isInteger(s.mode)&&(s.mode&0o022)===0
 }
-export function regularRootFile(s:Stat):boolean{
+export function regularRootFile(s:Stat,limit=LIMIT):boolean{
   return s.type==='file'&&s.uid===0&&typeof s.mode==='number'&&(s.mode&0o7022)===0&&
-    typeof s.size==='number'&&Number.isSafeInteger(s.size)&&s.size>=0&&s.size<=LIMIT
+    typeof s.size==='number'&&Number.isSafeInteger(s.size)&&s.size>=0&&s.size<=limit
 }
 const sameStat=(a:Stat,b:Stat)=>['inode','mtime','ctime'].every(k=>typeof a[k as keyof Stat]==='number'&&Number.isSafeInteger(a[k as keyof Stat]))&&
   ['type','uid','mode','size','inode','mtime','ctime'].every(k=>a[k as keyof Stat]===b[k as keyof Stat])
@@ -80,6 +80,42 @@ export function createHarborMutationApi(client:ApiClient,tx:UciTransaction){
         throw e
       }
     },
+    async largeUploadAllowed(dir:string){return await this.canModify(dir)&&!!globalThis.crypto?.subtle&&await client.checkAccess('cgi-io','upload','write')&&patchedCgiIo(await client.callRead('mywrt','packages'))},
+    async uploadLarge(dir:string,name:string,file:Blob){
+      if(file.size<=LIMIT||file.size>HARBOR_UPLOAD_LIMIT||!globalThis.crypto?.subtle)invalid('大文件上传仅支持受信任 HTTPS 下 64 KiB–8 MiB 文件')
+      const dest=child(dir,name)
+      return mutate(async same=>{
+        const sid=client.currentSession
+        if(!sid||!await this.largeUploadAllowed(dir))throw new ApiError('permission','缺少已核对的原生上传能力')
+        await directory(dir);await access(dest,'write');await access(dest,'read')
+        if(!await missing(dest))invalid('文件已存在，不覆盖')
+        const mktemp=await executable(['/bin/mktemp','/usr/bin/mktemp']),mv=await executable(['/bin/mv','/usr/bin/mv']),sum=await executable(['/usr/bin/sha256sum','/bin/sha256sum'])
+        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
+        same()
+        const tmp=(await execute(mktemp,[dir+'/.mywrt-tmp-XXXXXX'])).trim()
+        if(parent(tmp)!==dir||!/^\\.mywrt-tmp-[A-Za-z0-9]{6}$/.test(tmp.slice(dir.length+1)))invalid('临时文件路径异常')
+        const ts=await stat(tmp)
+        if(!regularRootFile(ts)||ts.size!==0||(ts.mode!&0o777)!==0o600)invalid('临时文件不符合安全条件')
+        await access(tmp,'write');await access(tmp,'read');same()
+        const data=new FormData();data.append('sessionid',sid.sid);data.append('filename',tmp);data.append('filedata',file,'mywrt-upload.bin')
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),120000)
+        try{
+          const res=await fetch('/cgi-bin/cgi-upload',{method:'POST',body:data,cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal})
+          if(!res.ok)invalid('上传失败，请检查暂存文件')
+          const raw=await res.text()
+          if(raw.length>65536)invalid('原生上传响应过大')
+          const reply=JSON.parse(raw) as {failure?:unknown;size?:unknown;sha256sum?:unknown}
+          if(reply.failure||Number(reply.size)!==file.size||reply.sha256sum!==digest)invalid('上传摘要或大小不匹配')
+        }finally{clearTimeout(timer)}
+        same();await directory(dir)
+        const uploaded=await stat(tmp)
+        if(!regularRootFile(uploaded,HARBOR_UPLOAD_LIMIT)||uploaded.size!==file.size||(uploaded.mode!&0o777)!==0o600||(await execute(sum,[tmp])).trim().split(/\\s+/)[0]!==digest||!await missing(dest))invalid('暂存校验失败或目标已存在')
+        same();await execute(mv,['-n','-T','--',tmp,dest]);same()
+        const final=await stat(dest)
+        if(!await missing(tmp)||!regularRootFile(final,HARBOR_UPLOAD_LIMIT)||final.size!==file.size||(await execute(sum,[dest])).trim().split(/\\s+/)[0]!==digest)invalid('未核对最终文件，请勿重复上传')
+        return true
+      })
+    },
     async save(dir:string,name:string,bytes:Uint8Array,original?:string){
       const encoded=encode(bytes),dest=child(dir,name)
       const previous=original===undefined?undefined:encode(new TextEncoder().encode(original))
@@ -135,7 +171,7 @@ export function createHarborMutationApi(client:ApiClient,tx:UciTransaction){
       return mutate(async same=>{
         await directory(dir);await access(dir,'write');await access(src,'write');await access(dest,'write')
         const old=await stat(src)
-        if(!regularRootFile(old)&&!trustedDirectory(old))invalid('只支持普通小文件或 root 所有的安全目录')
+        if(!regularRootFile(old,HARBOR_DOWNLOAD_LIMIT)&&!trustedDirectory(old))invalid('只支持普通小文件或 root 所有的安全目录')
         if(!await missing(dest))invalid('目标名称已存在')
         const cmd=await executable(['/bin/mv','/usr/bin/mv'])
         same();await execute(cmd,['-n','-T','--',src,dest]);same()
@@ -150,7 +186,7 @@ export function createHarborMutationApi(client:ApiClient,tx:UciTransaction){
         await directory(dir);await access(dir,'write');await access(dest,'write')
         const old=await stat(dest)
         const isDir=trustedDirectory(old)
-        if(!isDir&&!regularRootFile(old))invalid('只允许移除普通小文件或空目录，不支持递归删除')
+        if(!isDir&&!regularRootFile(old,HARBOR_DOWNLOAD_LIMIT))invalid('只允许移除普通小文件或空目录，不支持递归删除')
         const cmd=await executable(isDir?['/bin/rmdir','/usr/bin/rmdir']:['/bin/rm','/usr/bin/rm'])
         if(!sameStat(old,await stat(dest)))invalid('目标已变化')
         same();await execute(cmd,['--',dest]);same()

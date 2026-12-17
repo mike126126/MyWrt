@@ -4,3 +4,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated candidate: Nikki, Tailnet, Harbor, NTP, backup verification
 # integrated device schedules and hardware channel selection
 # integrated package catalog and optional package lifecycle
+# integrated Harbor transfer and device backup allowlist

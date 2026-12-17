@@ -109,3 +109,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - 设备 WAN 限制新增按星期的独立多时段（最多 14 条/设备，UTC，兼容旧每日规则）；固定信道仅限原生 iwinfo 明确返回 unrestricted 的 2.4 GHz 20 MHz 信道，保持国家码及带宽，不猜测硬件。代理与既有连接等覆盖仍待实机。
 
 - 软件市场可按需读取原生 list-available 软件源索引（APK JSON / OPKG records），保留多源版本，不推断升级优先级。仅三个固定工具允许明确卸载/升级，计量服务需先停止；不强制依赖删除或任意系统包升级。
+
+- Harbor 大文件传输仅在已知修复 cgi-io 版本 31cb3c89 及原生 ACL 下开放；下载最多 32 MiB，上传最多 8 MiB（可信 HTTPS、临时文件、SHA256 核对、不覆盖），文本编辑仍 64 KiB。完整配置归档可按当前设备 sysupgrade --list-backup 清单预检与恢复，禁止特殊文件和既有链接；不自动重启，不宣称跨设备可恢复。

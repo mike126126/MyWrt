@@ -1,6 +1,13 @@
 import type { ApiClient } from './client'
 import { ApiError } from './errors'
 export const FILE_ROOTS=[{path:'/etc/config',label:'路由器配置目录'},{path:'/www/luci-static/mywrt',label:'MyWrt 静态资源'},{path:'/mnt',label:'挂载存储'}] as const
+export const HARBOR_DOWNLOAD_LIMIT=32*1024*1024
+export const HARBOR_UPLOAD_LIMIT=8*1024*1024
+export function patchedCgiIo(raw:unknown){
+  const rows=(raw as {packages?:unknown}|null)?.packages
+  // Official 25.12 feed pins 31cb3c89, after the path/exec canonicalization fixes. Unknown builds fail closed.
+  return Array.isArray(rows)&&rows.some(p=>p?.name==='cgi-io'&&typeof p.version==='string'&&/(?:^|[~.-])31cb3c89(?:[0-9a-f]{0,32})?(?:$|[-.])/.test(p.version))
+}
 export interface RouterFile { name:string; type:string; size:number|null }
 export function safeFilePath(path:string):boolean{
   return path.length<=512&&FILE_ROOTS.some(r=>path===r.path||path.startsWith(r.path+'/'))&&
@@ -31,7 +38,7 @@ export function createFilesApi(client:ApiClient){
     let curr=''
     const paths=path.split('/').slice(1).map(s=>(curr+='/'+s))
     for(let i=0;i<paths.length;i++){
-      const s=await client.callRead<{type?:string;size?:number}>('file','lstat',{path:paths[i]},{signal})
+      const s=await client.callRead<{type?:string;size?:number;inode?:number;mtime?:number;ctime?:number;uid?:number;mode?:number}>('file','lstat',{path:paths[i]},{signal})
       if(s.type!==(i===paths.length-1?kind:'directory'))throw new ApiError('invalid','不跟随符号链接或特殊文件')
       if(i===paths.length-1)return s
     }
@@ -57,13 +64,34 @@ export function createFilesApi(client:ApiClient){
         return value
       }catch{throw new ApiError('invalid','当前文件不是受支持的 UTF-8 文本')}
     },
+    async largeDownloadAllowed(){return client.mode==='router'&&client.isAuthenticated&&await client.checkAccess('cgi-io','download','read')&&patchedCgiIo(await client.callRead('mywrt','packages'))},
     async downloadFile(path:string,signal?:AbortSignal){
       // Download only from mounted storage; system/config/static asset content
       // is not part of Harbor's downloadable scope.
       if(!path.startsWith('/mnt/'))throw new ApiError('permission','仅支持挂载存储中的普通文件下载')
       const sid=client.currentSession
       const s=await checkPath(path,'file',signal)
-      if(typeof s.size!=='number'||!Number.isSafeInteger(s.size)||s.size<0||s.size>65536)throw new ApiError('invalid','仅支持 64 KiB 以内普通文件下载')
+      if(typeof s.size!=='number'||!Number.isSafeInteger(s.size)||s.size<0||s.size>HARBOR_DOWNLOAD_LIMIT)throw new ApiError('invalid','仅支持 32 MiB 以内普通文件下载')
+      if(s.size>65536){
+        if(!sid||!client.isAuthenticated||client.mode!=='router'||!await this.largeDownloadAllowed()||!await client.checkAccess('file',path,'read'))throw new ApiError('permission','大文件下载需要已核对的 cgi-io 版本及原生权限')
+        // Revalidate every ancestor before invoking the native download helper.
+        const before=await checkPath(path,'file',signal)
+        const fields=['inode','mtime','ctime','size'] as const
+        if(fields.some(k=>typeof before[k]!=='number'||before[k]!==s[k])||client.currentSession!==sid||signal?.aborted)throw new ApiError('invalid','文件已变化或会话已取消')
+        const ctrl=new AbortController(),abort=()=>ctrl.abort(),timer=setTimeout(abort,120000)
+        signal?.addEventListener('abort',abort,{once:true})
+        try{
+          if(signal?.aborted)ctrl.abort()
+          const res=await fetch('/cgi-bin/cgi-download',{method:'POST',body:new URLSearchParams({sessionid:sid.sid,path,filename:'mywrt-download.bin',mimetype:'application/octet-stream'}),cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal})
+          if(!res.ok||!res.body||!res.headers.get('content-disposition')?.includes('mywrt-download.bin')||Number(res.headers.get('content-length'))!==s.size)throw new ApiError('invalid','原生文件下载响应不匹配')
+          const reader=res.body.getReader(),chunks:Uint8Array<ArrayBuffer>[]=[];let size=0
+          try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>s.size||client.currentSession!==sid||ctrl.signal.aborted)throw new ApiError('invalid','文件过大或会话已改变');chunks.push(new Uint8Array(value))}}
+          finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+          const after=await checkPath(path,'file',ctrl.signal)
+          if(size!==s.size||fields.some(k=>after[k]!==s[k])||client.currentSession!==sid||ctrl.signal.aborted)throw new ApiError('invalid','文件下载期间发生变化')
+          return new Blob(chunks,{type:'application/octet-stream'})
+        }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
+      }
       const r=await client.callRead<{data?:unknown}>('file','read',{path,base64:true},{signal})
       if(typeof r.data!=='string'||r.data.length>90000||client.currentSession!==sid||signal?.aborted)throw new ApiError('invalid','文件读取结果无效')
       let bytes:Uint8Array<ArrayBuffer>
