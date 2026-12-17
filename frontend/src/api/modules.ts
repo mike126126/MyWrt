@@ -13,6 +13,7 @@ import {createAdvancedStatusApi} from './advanced-status'
 import {createFwxApi} from './fwx-control'
 import {createHarborMutationApi} from './harbor-mutation'
 import {createRoutingApi} from './routing-config'
+import {createMaintenanceApi} from './maintenance'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -528,6 +529,7 @@ export function createApiModules(client: ApiClient) {
     files: createFilesApi(client),
     harbor: createHarborMutationApi(client,transaction),
     routing: createRoutingApi(client,transaction),
+    maintenance: createMaintenanceApi(client,transaction),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
     packages,

@@ -123,10 +123,15 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
     const raw=await client.callRead<Record<string,unknown>>('rc','list',{skip_running_check:true})
     if(!raw||typeof raw!=='object'||raw.error)throw new ApiError('unsupported','无法读取原生启动项')
     const canChange=await client.checkAccess('ubus','rc','init')&&await client.checkAccess('ubus','rc','list')
+    const running=await Promise.all(Object.keys(raw).filter(accountingService).map(async name=>{
+      const r=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name,skip_running_check:false})
+      return [name,typeof r[name]?.running==='boolean'?r[name]!.running:null] as const
+    }))
+    const states=new Map(running)
     return Object.entries(raw).flatMap(([name,value])=>{
       if(!/^[A-Za-z0-9_.-]{1,64}$/.test(name)||!value||typeof value!=='object')return []
       const v=value as {enabled?:unknown;start?:unknown;stop?:unknown}
-      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.start==='number'&&Number.isInteger(v.start)?String(v.start):'—',canChange:canChange&&accountingService(name)&&typeof v.enabled==='boolean'}]
+      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.start==='number'&&Number.isInteger(v.start)?String(v.start):'—',canChange:canChange&&accountingService(name)&&typeof v.enabled==='boolean',running:states.get(name)??null}]
     }).sort((a,b)=>a.name.localeCompare(b.name))
   }
   async function setAccountingStartup(name:string,before:boolean,enabled:boolean){
@@ -156,5 +161,24 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
       return enabled
     })
   }
-  return {domains,addDomain,removeDomain,ntp,setNtp,timezone,setTimezone,services,setAccountingStartup}
+  async function setAccountingRunning(name:string,before:boolean,running:boolean){
+    if(!accountingService(name)||typeof before!=='boolean'||typeof running!=='boolean'||before===running)throw new ApiError('invalid','无效计量服务操作')
+    return tx.guardUpdate(async()=>{
+      const sid=client.currentSession
+      if(!sid||client.mode!=='router'||!client.isAuthenticated)throw new ApiError('auth','需要真实路由器登录')
+      if(!await client.checkAccess('ubus','rc','list')||!await client.checkAccess('ubus','rc','init'))throw new ApiError('permission','缺少原生服务管理权限')
+      const update=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+      if(update.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(update.state))||!noChanges(await client.callRead('uci','changes')))
+        throw new ApiError('invalid','存在软件包操作或未提交配置')
+      const check=async()=>{
+        const r=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name,skip_running_check:false})
+        return typeof r[name]?.running==='boolean'?r[name]!.running:null
+      }
+      if(await check()!==before||client.currentSession!==sid)throw new ApiError('invalid','服务状态已变化或无法核对')
+      await client.callWrite('rc','init',{name,action:running?'start':'stop'},{timeout:15000})
+      if(client.currentSession!==sid||await check()!==running)throw new ApiError('invalid','未能核对服务状态，不要重复执行，请重新读取')
+      return running
+    })
+  }
+  return {domains,addDomain,removeDomain,ntp,setNtp,timezone,setTimezone,services,setAccountingStartup,setAccountingRunning}
 }

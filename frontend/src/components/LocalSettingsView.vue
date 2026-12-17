@@ -12,7 +12,7 @@ const zone=ref(''),zoneError=ref('')
 const services=ref<Awaited<ReturnType<typeof api.localSettings.services>>>([])
 const name=ref(''),ip=ref(''),servers=ref(''),search=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
-const startupEdit=ref<{name:string;enabled:boolean}|null>(null)
+const startupEdit=ref<{name:string;enabled:boolean;running?:boolean}|null>(null)
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 const shown=computed(()=>services.value.filter(s=>s.name.toLowerCase().includes(search.value.toLowerCase())))
@@ -47,7 +47,8 @@ function saveStartup(){
   const edit=startupEdit.value
   if(!edit)return
   startupEdit.value=null
-  void perform(()=>api.localSettings.setAccountingStartup(edit.name,edit.enabled,!edit.enabled),'已重新读取并核对自启状态；当前服务运行状态未修改。')
+  if(edit.running!==undefined)void perform(()=>api.localSettings.setAccountingRunning(edit.name,edit.running!,!edit.running),'已重新读取并核对计量服务运行状态。')
+  else void perform(()=>api.localSettings.setAccountingStartup(edit.name,edit.enabled,!edit.enabled),'已重新读取并核对自启状态；当前服务运行状态未修改。')
 }
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
 onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;ntp.value=null;timezone.value=null;services.value=[]})
@@ -104,15 +105,16 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;n
         </div>
       </template>
       <template v-else-if="mode==='services'">
-        <p class="sub">开机自启不等同于当前运行。仅允许修改已安装 vnStat / nlbwmon 计量服务的开机自启，不会立即启动、停止或重启服务。其他服务使用原生页面。</p>
+        <p class="sub">开机自启不等同于当前运行。仅允许修改已安装 vnStat / nlbwmon 计量服务的开机自启及启动、停止；不会操作网络或核心服务。其他服务使用原生页面。</p>
         <input v-model="search" type="search" placeholder="搜索启动项" aria-label="搜索启动项">
         <div v-for="s in shown" :key="s.name" class="row between line">
           <span>{{ s.name }}</span><small>{{ s.enabled===null?'未知':s.enabled?'已启用':'未启用' }} · 顺序 {{ s.index }}</small>
           <button v-if="s.canChange&&s.enabled!==null" class="pill" :disabled="busy" @click="startupEdit={name:s.name,enabled:s.enabled}">修改自启</button>
+          <button v-if="s.canChange&&s.enabled!==null&&s.running!==null" class="pill" :disabled="busy" @click="startupEdit={name:s.name,enabled:s.enabled,running:s.running}">{{ s.running?'停止':'启动' }}</button>
         </div>
         <div v-if="startupEdit" class="entry">
-          <b>{{ startupEdit.name }}：{{ startupEdit.enabled?'关闭':'启用' }}开机自启</b>
-          <p class="sub">此操作没有 UCI 自动回滚；关闭后下次启动可能不再收集流量数据。</p>
+          <b>{{ startupEdit.name }}：{{ startupEdit.running!==undefined?(startupEdit.running?'停止服务':'启动服务'):(startupEdit.enabled?'关闭开机自启':'启用开机自启') }}</b>
+          <p class="sub">此操作没有 UCI 自动回滚；停止服务或关闭自启可能中断计量。</p>
           <button class="primary" :disabled="busy" @click="saveStartup">确认修改</button>
           <button class="pill" :disabled="busy" @click="startupEdit=null">取消</button>
         </div>

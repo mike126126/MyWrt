@@ -82,3 +82,5 @@ FWX 黑名单与总开关使用明确限定的 mac_blacklist/base/settings 和 f
 Harbor 文件写入使用已有 native ACL，固定 mktemp/mv/mkdir/rm/rmdir 参数，限制 root 所有且其他用户不可写的 /mnt 子目录。临时文件独占创建、内容校验后替换；不直接截断目标，不递归删除。不新增文件 ACL；不保证其他 root 进程并发下的原子条件更新，禁止并发管理。
 
 网络扩展限定现有接口及简单 schema，WAN 静态地址要求网关同子网且不与 LAN 重叠；不改物理设备、PPPoE 凭据，切换 DHCP 保留旧静态字段。IPv6 仅编辑现有前缀选项；静态路由只新增明确网段经 LAN 内网关、拒绝默认路由及 LAN 重叠；卸载仅允许关闭以避免代理/过滤兼容风险。真实 netifd/firewall4 运行效果需设备测试。
+
+系统维护使用原生 ACL，计量服务启停仅限已知名称、执行后必须核对 running；重启只发送原生 system.reboot，不自动重试、不声称设备已经重启。计划任务不显示可能包含秘密的命令，不提供任意 shell 执行。iperf3 使用固定参数、显式授权目标与速率上限、原生 file.exec ACL，不自动安装或请求公共测速站。

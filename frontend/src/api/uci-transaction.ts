@@ -65,10 +65,10 @@ export function createUciTransaction(client: ApiClient) {
   // One local app instance owns either a native UCI transaction or package
   // mutation. A pending timer must never be interrupted by our own rpcd reload.
   function hasUnresolved(): boolean {
-    return busy || !!(active && (active.sid === client.currentSession || Date.now() < active.status.recoverAfter))
+    return busy || updateLocked || !!(active && (active.sid === client.currentSession || Date.now() < active.status.recoverAfter))
   }
   async function guardUpdate<T>(fn:()=>Promise<T>):Promise<T> {
-    if (updateLocked || hasUnresolved()) throw new ApiError('invalid','请先完成待确认配置，再执行软件包升级或回退')
+    if (updateLocked || hasUnresolved()) throw new ApiError('invalid','请先完成待确认配置或其他维护操作')
     updateLocked = true
     try { return await fn() } finally { updateLocked = false }
   }

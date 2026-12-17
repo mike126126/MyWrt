@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add bounded authorized iperf3 throughput tests, native cron schedule summaries, verified accounting service start/stop and guarded native reboot.
 - Add guarded standard WAN DHCP/static protocol editing, IPv6 prefix settings, LAN-gateway static routes, firewall projections and disable-only flow offload.
 - Add bounded Harbor mounted-storage upload, text replacement, mkdir, rename and nonrecursive deletion using existing native ACL and checked temporary files.
 - Add guarded FWX blacklist and filter switches, plus read-only whitelist projections.

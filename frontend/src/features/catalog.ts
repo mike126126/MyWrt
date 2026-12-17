@@ -171,7 +171,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['ping', 'Ping', '检查目标可达性和延迟', 'diagnostics', 'available'],
     ['trace', 'Traceroute', '查看经过的路由节点', 'diagnostics', 'available'],
     ['lookup', 'DNS 查询', '查看域名解析结果', 'diagnostics', 'available'],
-    ['speed', '网络测速', '测试上下行速度与延迟', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['speed', '网络测速', '已授权 iperf3 服务端吞吐测试', 'configuration', 'available'],
   ]),
   buildGroup(3, '应用中心', 3, 0, [
     ['installed', '已安装应用', '查询已安装软件包与服务状态（只读）', 'installed', 'available'],
@@ -189,7 +189,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['time', '时间同步', '路由器时间、时区及 NTP 服务器', 'configuration', 'available'],
     ['admin', '管理访问', 'HTTPS、SSH 监听及认证配置概览（只读）', 'configuration', 'available'],
     ['services', '启动项', '查看开机自启及计量服务自启设置', 'configuration', 'available'],
-    ['tasks', '计划任务', '按指定时间执行维护任务', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['tasks', '计划任务', '原生 crontab 时间概览（只读）', 'configuration', 'available'],
   ]),
   buildGroup(4, '文件与维护', 7, 1, [
     ['harbor', '文件管理', 'Harbor · 受限浏览、下载及挂载目录文件操作', 'files', 'available'],
@@ -197,7 +197,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
     ['backup', '备份与恢复', '原生配置备份下载与兼容恢复', 'files', 'available'],
     ['firmware', '固件升级', '检查并刷写 OpenWrt 固件（独立于 MyWrt 升级）', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
-    ['restart', '重启路由器', '安全确认后重新启动系统', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['restart', '重启路由器', '显式确认后发送原生重启请求', 'configuration', 'available'],
     ['reset', '恢复出厂设置', '高风险操作，需经专门确认流程', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
   ]),
   buildGroup(4, 'MyWrt', 0, 2, [
