@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add a pinned native ubus/rpcd fixture integration test for DHCP delta, ACL, timeout rollback, confirmation and rollback cleanup.
 - Add a dedicated static DHCP reservation view with exact native UCI delta validation, explicit temporary apply/confirm/rollback, existing ACL enforcement, and no overwrite of third-party reservations. Hardware and native rpcd write-path validation remain pending.
 
 - Recognize split FWX application packages; expose native firewall rule compatibility for device restrictions. Clear stale throughput on counter reset or interface change.

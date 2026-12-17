@@ -5,7 +5,15 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
 pid=""
-trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$work"' EXIT
+buspid=""
+rpcpid=""
+cleanup() {
+  for child in "$rpcpid" "$buspid" "$pid"; do
+    if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; fi
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
 prefix="$work/host"
 export LD_LIBRARY_PATH="$prefix/lib:${LD_LIBRARY_PATH:-}"
 export PATH="$prefix/bin:$PATH"
@@ -20,6 +28,39 @@ getsrc() {
 getsrc libubox ff13b89e82e64cdd7853419504e51ec0c7e487e0
 getsrc uci 66127cd76c5d0bd46d5a90302cc6110f53a4e2f8
 getsrc uhttpd 93b05e0b65d91c23c5aa8fdde378df1f174ec71d
+getsrc ubus 24864e7840b3a02a9ef76284a373f6b2f00b8a9b
+getsrc rpcd d99f703e4035d03fbcfbada3cb697db346c2b984
+# Relocate compile-time defaults ONLY for this isolated test build. No host
+# /etc/config, /var/run/rpcd, /tmp/.uci, or system ubus socket is touched.
+fixture="$work/rpc-fixture"
+mkdir -p "$fixture/config" "$fixture/delta" "$fixture/uci-state" "$fixture/rpcd" "$fixture/bus" "$fixture/acl"
+python3 - "$work/src" "$fixture" <<'PY'
+from pathlib import Path
+import sys
+src, fixture = map(Path, sys.argv[1:])
+def replace(path, pairs):
+    p = src / path
+    text = p.read_text()
+    for old, new in pairs:
+        assert old in text, (path, old)
+        text = text.replace(old, str(new))
+    p.write_text(text)
+replace('uci/uci.h', [
+    ('"/etc/config"', f'"{fixture}/config"'),
+    ('"/tmp/.uci"', f'"{fixture}/delta"'),
+    ('"/var/run/uci"', f'"{fixture}/uci-state"'),
+])
+replace('rpcd/include/rpcd/uci.h', [
+    ('"/etc/config/"', f'"{fixture}/config/"'),
+    ('"/var/run/rpcd"', f'"{fixture}/rpcd"'),
+])
+replace('rpcd/include/rpcd/session.h', [
+    ('"/var/run/rpcd/sessions"', f'"{fixture}/rpcd/sessions"'),
+])
+replace('ubus/CMakeLists.txt', [
+    ('"/var/run/ubus/ubus.sock"', f'"{fixture}/bus/ubus.sock"'),
+])
+PY
 build() {
   local name="$1"; shift
   cmake -S "$work/src/$name" -B "$work/build-$name" -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_RPATH="$prefix/lib" "$@"
@@ -126,3 +167,97 @@ if "$register" register; then echo 'Custom index should be refused' >&2; exit 1;
 [[ "$(uci get uhttpd.main.index_page)" = custom.html ]]
 ! uci -q get luci.themes.MyWrt
 echo 'Real uHTTPd CGI root and real UCI registration/switch/uninstall: PASS'
+
+# Exercise the exact pinned rpcd native write/rollback behavior on an isolated
+# test configuration using a private Unix socket, never a physical router.
+build ubus -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF
+build rpcd -DFILE_SUPPORT=OFF -DIWINFO_SUPPORT=OFF -DRPCSYS_SUPPORT=OFF -DUCODE_SUPPORT=OFF
+cat > "$fixture/config/dhcp" <<'EOF'
+config dnsmasq 'main'
+	option domain 'lan'
+config host 'existing'
+	option mac '02:00:00:00:00:02'
+	option ip '192.168.88.102'
+EOF
+cp "$fixture/config/dhcp" "$fixture/dhcp.original"
+# Only the current OS user can call the private test socket. The fixture ACL
+# is root-owned as ubusd requires; no system ACL or production ACL is changed.
+python3 - "$(id -un)" > "$fixture/acl/test.json" <<'PY'
+import json, sys
+print(json.dumps({
+    "user": sys.argv[1],
+    "access": {name: {"methods": ["*"]} for name in ("session", "uci")},
+    "publish": ["session", "uci", "rc"]
+}))
+PY
+if [[ "$(id -u)" != 0 ]]; then sudo -n chown root:root "$fixture/acl/test.json"; fi
+socket="$fixture/bus/ubus.sock"
+"$prefix/sbin/ubusd" -s "$socket" -A "$fixture/acl" > "$work/ubusd.log" 2>&1 &
+buspid=$!
+for i in {1..40}; do [[ -S "$socket" ]] && break; sleep .1; done
+[[ -S "$socket" ]]
+"$prefix/sbin/rpcd" -s "$socket" > "$work/rpcd.log" 2>&1 &
+rpcpid=$!
+ub="$prefix/bin/ubus"
+for i in {1..40}; do "$ub" -s "$socket" list uci | grep -Fxq uci && break; sleep .1; done
+"$ub" -s "$socket" list uci | grep -Fxq uci
+newsession() {
+  "$ub" -s "$socket" call session create '{"timeout":180}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["ubus_rpc_session"])'
+}
+sid="$(newsession)"
+denied="$(newsession)"
+[[ "$sid" =~ ^[0-9a-f]{32}$ && "$denied" =~ ^[0-9a-f]{32}$ ]]
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"dhcp\",\"read\"],[\"dhcp\",\"write\"]]}"
+calluci() {
+  local method="$1" args="$2"
+  # Use the same session argument that uHTTPd attaches to authenticated RPC.
+  local payload
+  payload="$(python3 -c 'import json,sys;v=json.loads(sys.argv[1]);v["ubus_rpc_session"]=sys.argv[2];print(json.dumps(v))' "$args" "$sid")"
+  "$ub" -s "$socket" call uci "$method" "$payload"
+}
+section=mywrt_lease_020000000001
+mac=02:00:00:00:00:01
+ip=192.168.88.101
+add="{\"config\":\"dhcp\",\"type\":\"host\",\"name\":\"$section\",\"values\":{\"mac\":\"$mac\",\"ip\":\"$ip\"}}"
+if "$ub" -s "$socket" call uci add "{\"ubus_rpc_session\":\"$denied\",\"config\":\"dhcp\",\"type\":\"host\",\"name\":\"denied\"}"; then
+  echo 'Unexpected unprivileged UCI write' >&2; exit 1
+fi
+calluci add "$add"
+cmp "$fixture/config/dhcp" "$fixture/dhcp.original"
+calluci changes '{}' > "$work/delta.json"
+python3 - "$work/delta.json" "$section" "$mac" "$ip" <<'PY'
+import json,sys
+v=json.load(open(sys.argv[1]))["changes"]
+s,mac,ip=sys.argv[2:]
+assert set(v)=={"dhcp"},v
+d=v["dhcp"]
+assert len(d)==3 and (["set",s,"host"] in d or ["add",s,"host"] in d),d
+assert ["set",s,"mac",mac] in d and ["set",s,"ip",ip] in d,d
+PY
+calluci apply '{"rollback":true,"timeout":3}'
+grep -q "$section" "$fixture/config/dhcp"
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+# Independent server timer rolls back without any browser or client request.
+for i in {1..60}; do cmp -s "$fixture/config/dhcp" "$fixture/dhcp.original" && break; sleep .1; done
+cmp "$fixture/config/dhcp" "$fixture/dhcp.original"
+calluci changes '{}' > "$work/restored-delta.json"
+python3 - "$work/delta.json" "$work/restored-delta.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))==json.load(open(sys.argv[2])), "Native restored delta differs"
+PY
+calluci revert '{"config":"dhcp"}'
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+calluci add "$add"
+calluci apply '{"rollback":true,"timeout":10}'
+calluci confirm '{}'
+grep -q "$section" "$fixture/config/dhcp"
+calluci delete "{\"config\":\"dhcp\",\"section\":\"$section\"}"
+calluci changes '{}' | python3 -c 'import json,sys;v=json.load(sys.stdin)["changes"];assert v=={"dhcp":[["remove",sys.argv[1]]]},v' "$section"
+calluci apply '{"rollback":true,"timeout":10}'
+! grep -q "$section" "$fixture/config/dhcp"
+calluci rollback '{}'
+grep -q "$section" "$fixture/config/dhcp"
+calluci revert '{"config":"dhcp"}'
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+grep -q '192.168.88.102' "$fixture/config/dhcp"
+echo 'Pinned real rpcd: ACL denial, exact named DHCP delta, timeout rollback, restored delta cleanup, confirm and explicit rollback: PASS'
