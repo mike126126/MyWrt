@@ -9,13 +9,15 @@ const nameOk=(v:string)=>/^[A-Za-z0-9_]{1,64}$/.test(v)
 export function validSsid(v:string):boolean{
   return v.trim().length>0&&new TextEncoder().encode(v).length<=32&&!/[\x00-\x1f\x7f\uD800-\uDFFF]/u.test(v)
 }
-export interface WirelessRow {section:string;ssid:string;device:string;networks:string[];mode:string;disabled:boolean|null;hidden:boolean|null;isolated:boolean|null;editable:boolean;guest:boolean}
+export const validWifiKey=(v:string)=>/^[\x20-\x7e]{8,63}$/.test(v)||/^[a-fA-F0-9]{64}$/.test(v)
+const supportedEncryption=(v:unknown)=>['psk2','sae','sae-mixed'].includes(str(v))
+export interface WirelessRow {section:string;ssid:string;device:string;networks:string[];mode:string;disabled:boolean|null;hidden:boolean|null;isolated:boolean|null;editable:boolean;guest:boolean;encryption:string;keyEditable:boolean}
 export function projectWireless(rows:Record<string,UciSection>):WirelessRow[]{
   return Object.entries(rows).filter(([,s])=>s['.type']==='wifi-iface').map(([section,s])=>{
     const networks=list(s.network)
     return {section,ssid:str(s.ssid),device:str(s.device),networks,mode:str(s.mode),
       disabled:bool(s.disabled),hidden:bool(s.hidden),isolated:bool(s.isolate),
-      guest:networks.length===1&&networks[0]==='guest',
+      guest:networks.length===1&&networks[0]==='guest',encryption:str(s.encryption),keyEditable:supportedEncryption(s.encryption)&&typeof s.key==='string',
       editable:nameOk(section)&&s.mode==='ap'&&validSsid(str(s.ssid))&&nameOk(str(s.device))&&networks.length===1&&
         ['lan','guest'].includes(networks[0]??'')&&(s.disabled===undefined||s.disabled==='0')&&
         (s.hidden===undefined||bool(s.hidden)!==null)&&
@@ -29,7 +31,52 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
       const rows=projectWireless(await read())
       return {rows,canWrite:await configPermissions(client,'wireless',['set'])}
     },
-    async edit(before:WirelessRow,ssid:string,hidden:boolean,isolate:boolean){
+    async radios(){
+      const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}))
+      return {rows:Object.entries(rows).filter(([k,s])=>nameOk(k)&&s['.type']==='wifi-device').map(([section,s])=>({section,band:str(s.band),channel:str(s.channel),htmode:str(s.htmode),country:str(s.country),disabled:bool(s.disabled)})),canWrite:await configPermissions(client,'wireless',['set'])}
+    },
+    async setRadio(section:string,disabled:boolean,autoChannel:boolean){
+      return tx.run(async()=>{
+        if(!nameOk(section)||typeof disabled!=='boolean'||typeof autoChannel!=='boolean')throw new ApiError('invalid','无效射频设置')
+        const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'})),s=rows[section]
+        if(!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||(s.disabled!==undefined&&bool(s.disabled)===null))throw new ApiError('unsupported','仅支持现有标准 mac80211 射频')
+        const values:Record<string,string>={}
+        if(disabled!==(s.disabled==='1'))values.disabled=disabled?'1':'0'
+        if(autoChannel&&s.channel!=='auto')values.channel='auto'
+        if(!Object.keys(values).length)throw new ApiError('invalid','没有配置变化')
+        return {config:'wireless',verifyType:'wifi-device',method:'set',args:{section,values},label:'无线射频 '+section,
+          matches:raw=>exactDeltas(raw,'wireless',Object.entries(values).map(([k,v])=>['set',section,k,v])),
+          verify:rows=>rows[section]?.['.type']==='wifi-device'&&Object.entries(values).every(([k,v])=>rows[section]?.[k]===v)}
+      })
+    },
+    async guestOptions(){
+      const [network,firewall,dhcp,radios,ifs]=await Promise.all([
+        client.callRead('uci','get',{config:'network',type:'interface'}),client.callRead('uci','get',{config:'firewall',type:'zone'}),
+        client.callRead('uci','get',{config:'dhcp',type:'dhcp'}),client.callRead('uci','get',{config:'wireless',type:'wifi-device'}),read()
+      ])
+      const n=uciValues(network),f=uciValues(firewall),d=uciValues(dhcp),r=uciValues(radios)
+      const zones=Object.values(f).filter(s=>list(s.network).includes('guest'))
+      const dh=Object.values(d).filter(s=>s.interface==='guest')
+      const guest=n.guest
+      const ready=guest?.['.type']==='interface'&&guest.proto==='static'&&!!str(guest.ipaddr)&&zones.length===1&&
+        zones[0]?.name==='guest'&&list(zones[0]?.network).length===1&&zones[0]?.input==='REJECT'&&zones[0]?.forward==='REJECT'&&dh.length===1&&dh[0]?.ignore!=='1'&&
+        !Object.values(ifs).some(s=>list(s.network).includes('guest'))
+      return {ready,radios:Object.entries(r).filter(([k,s])=>nameOk(k)&&s['.type']==='wifi-device'&&s.type==='mac80211'&&s.disabled!=='1').map(([k])=>k),canWrite:await configPermissions(client,'wireless',['add','delete'])}
+    },
+    async createGuest(device:string,ssid:string,key:string){
+      return tx.run(async()=>{
+        if(!nameOk(device)||!validSsid(ssid)||!validWifiKey(key))throw new ApiError('invalid','访客无线名称或密码无效')
+        const options=await this.guestOptions()
+        if(!options.ready||!options.radios.includes(device))throw new ApiError('unsupported','必须已有独立 guest 网络、防火墙区域与 DHCP，且尚无访客 AP')
+        const all=await read(),section='mywrt_guest_'+device
+        if(Object.hasOwn(all,section))throw new ApiError('invalid','接口名称已存在')
+        const values={device,network:'guest',mode:'ap',ssid,encryption:'psk2',key,isolate:'1',hidden:'0',disabled:'0'}
+        return {config:'wireless',verifyType:'wifi-iface',method:'add',args:{type:'wifi-iface',name:section,values},label:'新增访客 AP '+ssid,
+          matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'wireless',[[cmd,section,'wifi-iface'],...Object.entries(values).map(([k,v])=>['set',section,k,v])])),
+          verify:rows=>rows[section]?.['.type']==='wifi-iface'&&Object.entries(values).every(([k,v])=>rows[section]?.[k]===v)}
+      })
+    },
+    async edit(before:WirelessRow,ssid:string,hidden:boolean,isolate:boolean,key=''){
       return tx.run(async()=>{
         if(!validSsid(ssid)||typeof hidden!=='boolean'||typeof isolate!=='boolean')
           throw new ApiError('invalid','SSID 必须为 1–32 UTF-8 字节且不含控制字符')
@@ -37,17 +84,21 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         const row=projectWireless(all).find(r=>r.section===before.section)
         if(!row?.editable||!before.editable||JSON.stringify(row)!==JSON.stringify(before))
           throw new ApiError('invalid','无线接口已变化或不支持编辑，请重新读取')
-        const device=all[row.section]!.device,network=all[row.section]!.network
+        const device=all[row.section]!.device,network=all[row.section]!.network,encryption=all[row.section]!.encryption
         if(!row.guest&&isolate!==(row.isolated===true))throw new ApiError('invalid','仅允许调整现有 guest 接口的客户端隔离')
         const values:Record<string,string>={}
         if(ssid!==row.ssid)values.ssid=ssid
         if(hidden!==(row.hidden===true))values.hidden=hidden?'1':'0'
         if(row.guest&&isolate!==(row.isolated===true))values.isolate=isolate?'1':'0'
+        if(key){
+          if(!row.keyEditable||!validWifiKey(key)||(row.encryption==='sae'&&key.length===64))throw new ApiError('invalid','仅支持现有 WPA2/WPA3 个人模式的合法新密码')
+          if(all[row.section]!.key!==key)values.key=key
+        }
         if(!Object.keys(values).length)throw new ApiError('invalid','没有配置变化')
         return {config:'wireless',verifyType:'wifi-iface',method:'set',args:{section:row.section,values},
           label:'无线接口 '+row.section+' · '+ssid,
           matches:raw=>exactDeltas(raw,'wireless',Object.entries(values).map(([k,v])=>['set',row.section,k,v])),
-          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===device&&
+          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===device&&s.encryption===encryption&&
             JSON.stringify(s.network)===JSON.stringify(network)&&Object.entries(values).every(([k,v])=>s[k]===v)}}
       })
     }

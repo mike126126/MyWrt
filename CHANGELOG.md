@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add WPA2/WPA3 password replacement, mac80211 radio controls and guest AP creation on preconfigured isolated guest networks.
 - Add native FWX whitelist mutation and single-schedule application filter rule editor with verified readback.
 - Add nonpublishing candidate APK build with official SDK and released test.6/test.7 updater compatibility checks.
 - Add explicitly confirmed config-only restore with native CGI upload, independent SHA256 and archive listing checks; full backups remain native, no automatic reboot.
