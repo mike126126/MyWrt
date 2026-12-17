@@ -38,7 +38,7 @@ export function parseOaf(raw:unknown):PluginSummary {
   const fields=[['appfilter','应用过滤'],['macfilter','MAC 过滤'],['record','访问记录']]
   const flags=fields.map(([key,label])=>{
     const s=obj(rows[key!])
-    return {label:label!,value:s?.['.type']===key?flag(s.enable):null}
+    return {label:label!,value:s&&s['.type']===key?flag(s.enable):null}
   })
   if(flags.every(f=>f.value===null))throw new ApiError('unsupported','FWX 配置结构未知')
   return {kind:'oaf',flags,rules:[],truncated:false}
