@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {managedCronLine,editManagedCron,cronOverview,editExistingSchedule,editableCronSchedule} from '@/api/maintenance'
+import {managedCronLine,editManagedCron,cronOverview,editExistingSchedule,editableCronSchedule,toggleExistingSchedule} from '@/api/maintenance'
 describe('Managed cron operations',()=>{
   it('preserves unrelated jobs and only replaces exact managed commands',()=>{
     const existing='0 1 * * * /bin/example\n'
@@ -31,4 +31,15 @@ it('reschedules existing simple jobs while preserving commands and other lines',
   expect(JSON.stringify(cronOverview(raw))).not.toContain('secret')
   expect(editableCronSchedule('*/5 * * * * /bin/example')).toBeNull()
   expect(()=>editExistingSchedule('0 3 * * * /etc/init.d/vnstat reload # mywrt-vnstat\n',1,8,5,[2])).toThrow()
+})
+
+it('pauses and restores existing simple cron commands byte-for-byte',()=>{
+  const raw='# other\n0 3 * * * /bin/example --token secret\n'
+  const paused=toggleExistingSchedule(raw,2,false)
+  expect(paused).toBe('# other\n# mywrt-paused-cron 0 3 * * * /bin/example --token secret\n')
+  expect(cronOverview(paused)[0]).toMatchObject({line:2,paused:true,editable:null})
+  expect(JSON.stringify(cronOverview(paused))).not.toContain('secret')
+  expect(toggleExistingSchedule(paused,2,true)).toBe(raw)
+  expect(()=>toggleExistingSchedule(raw,1,true)).toThrow()
+  expect(()=>toggleExistingSchedule('*/5 * * * * /bin/example\n',1,false)).toThrow()
 })
