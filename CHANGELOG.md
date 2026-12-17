@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add bounded Harbor mounted-storage upload, text replacement, mkdir, rename and nonrecursive deletion using existing native ACL and checked temporary files.
 - Add guarded FWX blacklist and filter switches, plus read-only whitelist projections.
 
 - Add native system timezone editing, IPv6 prefix/route/DNS status and read-only web/SSH settings projections; use native rc.list for startup state.

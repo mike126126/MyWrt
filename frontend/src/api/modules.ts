@@ -11,6 +11,7 @@ import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
 import {createAdvancedStatusApi} from './advanced-status'
 import {createFwxApi} from './fwx-control'
+import {createHarborMutationApi} from './harbor-mutation'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -524,6 +525,7 @@ export function createApiModules(client: ApiClient) {
     advancedStatus: createAdvancedStatusApi(client),
     fwx: createFwxApi(client,transaction),
     files: createFilesApi(client),
+    harbor: createHarborMutationApi(client,transaction),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
     packages,

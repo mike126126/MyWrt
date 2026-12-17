@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed,onMounted,onBeforeUnmount,ref } from 'vue'
+import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { api } from '@/api'
 import { ApiError,describeError } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -14,6 +14,10 @@ const filtered=computed(()=>entries.value.filter(e=>e.name.toLowerCase().include
 let ctrl:AbortController|null=null
 let active=true
 const archiveEntries=ref<BackupEntry[]>([])
+const mutable=ref(false),operation=ref<'upload'|'mkdir'|'edit'|'rename'|'remove'|null>(null)
+const target=ref(''),newName=ref(''),content=ref(''),original=ref(''),upload=ref<File|null>(null),ack=ref(false)
+function clearEditor(){operation.value=null;target.value='';newName.value='';content.value='';original.value='';upload.value=null;ack.value=false}
+watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;clearEditor();busy.value=false}})
 async function inspectLocal(event:Event){
   const el=event.target as HTMLInputElement
   const file=el.files?.[0];el.value='';archiveEntries.value=[]
@@ -27,7 +31,7 @@ async function work(fn:(c:AbortController)=>Promise<void>){
   finally{if(!c.signal.aborted&&active)busy.value=false}
 }
 async function list(next:string){
-  await work(async c=>{preview.value=null;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value=''}})
+  await work(async c=>{preview.value=null;clearEditor();mutable.value=false;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value='';mutable.value=await api.harbor.canModify(next)}})
 }
 async function changeRoot(){
   const old=FILE_ROOTS.find(r=>path.value===r.path||path.value.startsWith(r.path+'/'))?.path
@@ -41,6 +45,38 @@ function open(e:RouterFile){
   else if(e.type==='file'&&!path.value.startsWith('/etc/config'))void work(async c=>{
     const text=await api.files.preview(next,c.signal)
     if(!c.signal.aborted&&auth.canManage)preview.value={name:e.name,text}
+  })
+}
+function begin(op:'upload'|'mkdir'|'edit'|'rename'|'remove',e?:RouterFile){
+  if(busy.value||!mutable.value)return
+  clearEditor();operation.value=op;target.value=e?.name??'';newName.value=e?.name??''
+  if(op==='edit'&&e)void work(async c=>{
+    const text=await api.files.preview(path.value+'/'+e.name,c.signal)
+    if(!c.signal.aborted&&auth.canManage){content.value=text;original.value=text}
+  })
+}
+function pickUpload(e:Event){
+  const el=e.target as HTMLInputElement
+  upload.value=el.files?.[0]??null
+  newName.value=upload.value?.name??''
+  el.value=''
+}
+async function submit(){
+  if(!operation.value||!ack.value||!mutable.value)return
+  const op=operation.value,dir=path.value
+  await work(async c=>{
+    if(op==='mkdir')await api.harbor.mkdir(dir,newName.value)
+    else if(op==='rename')await api.harbor.rename(dir,target.value,newName.value)
+    else if(op==='remove')await api.harbor.remove(dir,target.value)
+    else if(op==='upload'){
+      if(!upload.value||upload.value.size>65536)throw new ApiError('invalid','请选择 64 KiB 以内文件')
+      await api.harbor.save(dir,newName.value,new Uint8Array(await upload.value.arrayBuffer()))
+    }else await api.harbor.save(dir,target.value,new TextEncoder().encode(content.value),original.value)
+    if(!c.signal.aborted&&auth.canManage){
+      clearEditor();preview.value=null
+      entries.value=await api.files.list(dir,c.signal)
+      message.value='操作已核对，目录已刷新。'
+    }
   })
 }
 async function downloadFile(e:RouterFile){
@@ -72,7 +108,7 @@ async function download(){
   })
 }
 onMounted(()=>{if(props.mode==='harbor')void list(root.value);else void work(async c=>{const ok=await api.files.backupAllowed();if(!c.signal.aborted&&auth.canManage)allowed.value=ok})})
-onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[]})
+onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];clearEditor()})
 </script>
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式开放。</p>
@@ -80,17 +116,36 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
     <p v-if="error" class="banner error" role="alert">{{ error }}</p>
     <p v-if="message" class="banner" role="status">{{ message }}</p>
     <template v-if="mode==='harbor'">
-      <p class="sub">Harbor · 原生 ACL 只读浏览。限制目录，不跟随符号链接；最多预览 64 KiB UTF-8 文件，配置目录不预览内容。挂载存储支持 64 KiB 以内普通文件下载。</p>
+      <p class="sub">Harbor · 原生 ACL 文件管理。系统目录只读；挂载目录支持小文件下载。仅在 root 所有且其他用户不可写的 /mnt 子目录开放写操作，文件大小上限 64 KiB。</p>
       <select v-model="root" aria-label="文件管理根目录" :disabled="busy" @change="changeRoot">
         <option v-for="r in FILE_ROOTS" :key="r.path" :value="r.path">{{ r.label }}</option>
       </select>
       <div class="row between line"><small>{{ path }}</small><button class="link" :disabled="busy||path===root" @click="parent">上一级</button></div>
+      <div v-if="mutable" class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="pill" :disabled="busy" @click="begin('upload')">上传文件</button>
+        <button class="pill" :disabled="busy" @click="begin('mkdir')">新建目录</button>
+      </div>
       <input v-model="query" type="search" placeholder="筛选文件">
       <p class="sub">{{ busy?'读取中…':entries.length+' 项，最多显示 500 项' }}</p>
       <div v-for="e in filtered" :key="e.name" class="entry row between">
         <button class="link" :disabled="busy||(e.type!=='directory'&&(e.type!=='file'||path.startsWith('/etc/config')||e.size===null||e.size>65536))" @click="open(e)">{{ e.type==='directory'?'目录 · ':'' }}{{ e.name }}</button>
         <small>{{ e.type==='file'?formatBytes(e.size):e.type }}</small>
         <button v-if="(path==='/mnt'||path.startsWith('/mnt/'))&&e.type==='file'&&e.size!==null&&e.size<=65536" class="link" :disabled="busy" @click="downloadFile(e)">下载</button>
+        <template v-if="mutable&&(e.type==='directory'||(e.type==='file'&&e.size!==null&&e.size<=65536))">
+          <button v-if="e.type==='file'" class="link" :disabled="busy" @click="begin('edit',e)">编辑</button>
+          <button class="link" :disabled="busy" @click="begin('rename',e)">重命名</button>
+          <button class="link" :disabled="busy" @click="begin('remove',e)">删除</button>
+        </template>
+      </div>
+      <div v-if="operation" class="entry">
+        <b>{{ operation==='upload'?'上传文件':operation==='mkdir'?'新建目录':operation==='edit'?'编辑文件':operation==='rename'?'重命名':'删除' }} {{ target }}</b>
+        <input v-if="operation==='upload'" type="file" :disabled="busy" aria-label="选择上传文件" @change="pickUpload">
+        <label v-if="operation==='upload'||operation==='mkdir'||operation==='rename'">名称<input v-model="newName" :disabled="busy"></label>
+        <textarea v-if="operation==='edit'" v-model="content" rows="8" :disabled="busy" aria-label="编辑文件文本" />
+        <p class="sub">不会递归删除目录或覆盖同名新文件。编辑采用临时文件校验后替换，文件权限改为 0600；文件操作没有 UCI 自动回滚。请先备份且不要并发修改目录。异常可能留下 .mywrt-tmp 临时文件，需使用原生工具核对清理。</p>
+        <label class="row"><input v-model="ack" type="checkbox" :disabled="busy">确认操作目标并了解风险</label>
+        <button class="primary" :disabled="busy||!ack||(operation==='upload'&&!upload)||(operation!=='remove'&&operation!=='edit'&&!newName)" @click="submit">确认执行</button>
+        <button class="pill" :disabled="busy" @click="clearEditor">取消</button>
       </div>
       <div v-if="preview" class="entry">
         <div class="row between"><b>{{ preview.name }}</b><button class="link" @click="preview=null">关闭预览</button></div>

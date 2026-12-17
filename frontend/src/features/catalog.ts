@@ -192,7 +192,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['tasks', '计划任务', '按指定时间执行维护任务', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
   ]),
   buildGroup(4, '文件与维护', 7, 1, [
-    ['harbor', '文件管理', 'Harbor File · 受限只读目录与文本预览', 'files', 'available'],
+    ['harbor', '文件管理', 'Harbor · 受限浏览、下载及挂载目录文件操作', 'files', 'available'],
     ['disk', '存储与挂载', '查看分区使用情况', 'disk', 'available'],
     ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
     ['backup', '备份与恢复', '原生配置备份下载与兼容恢复', 'files', 'available'],
