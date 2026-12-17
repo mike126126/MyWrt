@@ -32,3 +32,4 @@ Consolidated integration candidate: firewall isolation, LAN migration, Nikki hea
 # final guarded multi-config LAN dependency migration
 # fix activation navigation test and reservation pool validation; exam signature diagnostics
 # final native three-config migration regression
+# repair literal shell regex in read-only diagnostic
