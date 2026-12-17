@@ -24,3 +24,4 @@ build-only; no publication; refreshed after work mode and access controls
 # correct literal shell snippet insertion
 # integrated guarded LAN migration and kernel isolation test
 Consolidated integration candidate: firewall isolation, LAN migration, Nikki headers, full supported lifecycle.
+# integrated non-DFS 5 GHz and disabled feed deletion

@@ -60,3 +60,10 @@ it('routes explicit non-core package lifecycle through the native package manage
  expect(catalogPackageCommand('upgrade','htop')).toContain(' upgrade htop')
  expect(()=>catalogPackageCommand('remove','kernel')).toThrow()
 })
+
+it('deletes only previously disabled standard custom feeds',()=>{
+ const path='/etc/opkg/customfeeds.conf',raw='# keep\nsrc/gz a https://example.org/feed\nsrc/gz b https://example.org/other\n'
+ expect(()=>editCustomFeed(raw,path,2,'delete')).toThrow()
+ const disabled=editCustomFeed(raw,path,2,'disable')
+ expect(editCustomFeed(disabled,path,2,'delete')).toBe('# keep\nsrc/gz b https://example.org/other\n')
+})

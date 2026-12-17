@@ -17,3 +17,7 @@ it('limits fixed-channel choices to explicitly unrestricted hardware results',()
   expect(supportedChannels(raw,'2g')).toEqual(['1','11'])
   expect(supportedChannels(raw,'5g')).toEqual([])
 })
+
+it('offers only explicitly permitted non-DFS 5 GHz 20 MHz channels',()=>{
+  expect(supportedChannels({results:[{band:5,channel:36,mhz:5180,restricted:false,flags:[]},{band:5,channel:52,mhz:5260,restricted:false,flags:[]},{band:5,channel:40,mhz:5200,restricted:false,flags:['NO_IR']},{band:5,channel:149,mhz:5745,restricted:false,flags:['NO_80MHZ']},{band:5,channel:44,mhz:5220,restricted:false}]},'5g')).toEqual(['36','149'])
+})

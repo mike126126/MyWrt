@@ -72,12 +72,13 @@ export function editableFeeds(raw:string,path:string){
     return [{line:i+1,name:apk?'APK':match[1]!,host:new URL(url).origin,disabled}]
   })
 }
-export function editCustomFeed(raw:string,path:string,line:number,action:'replace'|'disable'|'enable',url=''){
-  if(!Number.isInteger(line)||!['replace','disable','enable'].includes(action))throw new ApiError('invalid','无效软件源操作')
+export function editCustomFeed(raw:string,path:string,line:number,action:'replace'|'disable'|'enable'|'delete',url=''){
+  if(!Number.isInteger(line)||!['replace','disable','enable','delete'].includes(action))throw new ApiError('invalid','无效软件源操作')
   const item=editableFeeds(raw,path).find(r=>r.line===line)
   if(!item)throw new ApiError('unsupported','仅编辑标准自定义 HTTPS 源')
   const lines=raw.split('\n'),old=lines[line-1]!
-  if(action==='disable'&&!item.disabled)lines[line-1]='# mywrt-disabled '+old
+  if(action==='delete'&&item.disabled)lines.splice(line-1,1)
+  else if(action==='disable'&&!item.disabled)lines[line-1]='# mywrt-disabled '+old
   else if(action==='enable'&&item.disabled)lines[line-1]=old.slice('# mywrt-disabled '.length)
   else if(action==='replace'){
     const value=feedUrl(url),apk=path===CUSTOM_FEEDS[0]
@@ -85,7 +86,7 @@ export function editCustomFeed(raw:string,path:string,line:number,action:'replac
   }else throw new ApiError('invalid','状态没有变化')
   const candidate=lines.join('\n')
   if(candidate===raw)throw new ApiError('invalid','软件源没有变化')
-  if(action!=='disable'){
+  if(action!=='disable'&&action!=='delete'){
     const enabled=lines.filter(l=>l.trim()&&!l.trimStart().startsWith('#'))
     const selected=lines[line-1]!.replace(/^# mywrt-disabled /,'')
     const url=selected.split(/\s+/).at(-1)!
@@ -169,7 +170,7 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
       }))
       return {rows:all.filter(r=>r!==null),canUpdate:await allowed(packageCommand('update'))}
     },
-    async appendFeed(path:string,revision:string,url:string,name:string,edit?:{line:number;action:'replace'|'disable'|'enable'}){
+    async appendFeed(path:string,revision:string,url:string,name:string,edit?:{line:number;action:'replace'|'disable'|'enable'|'delete'}){
       return tx.guardUpdate(async()=>{
         const sid=client.currentSession
         if(!sid||!client.isAuthenticated||client.mode!=='router'||!globalThis.crypto?.subtle||!CUSTOM_FEEDS.includes(path as CustomFeed)||!/^[0-9a-f]{64}$/.test(revision))throw new ApiError('invalid','需要真实 HTTPS 管理会话及现有自定义软件源')

@@ -38,8 +38,11 @@ export function supportedChannels(raw:unknown,band:string){
   const result=new Set<string>()
   for(const r of rows){
     if(!r||typeof r.channel!=='number'||!Number.isInteger(r.channel)||r.channel<1||r.channel>233||typeof r.mhz!=='number'||r.restricted!==false)continue
-    // Only 2.4 GHz 20 MHz channels; wider/DFS/6 GHz settings need full native regulatory handling.
+    // 20 MHz only; exclude DFS and special 5 GHz ranges. The kernel's current
+    // regulatory result must explicitly permit use; never change country here.
+    if(Array.isArray(r.flags)&&r.flags.some((f:unknown)=>['NO_20MHZ','NO_IR','INDOOR_ONLY','NO_HE'].includes(String(f))))continue
     if(band==='2g'&&r.channel<=13&&r.mhz===2407+5*r.channel)result.add(String(r.channel))
+    if(band==='5g'&&[36,40,44,48,149,153,157,161,165].includes(r.channel)&&r.mhz===5000+5*r.channel&&r.band===5&&Array.isArray(r.flags)&&r.flags.every((f:unknown)=>['NO_10MHZ','NO_HT40+','NO_HT40-','NO_80MHZ','NO_160MHZ'].includes(String(f))))result.add(String(r.channel))
   }
   return [...result].sort((a,b)=>Number(a)-Number(b))
 }
@@ -83,7 +86,7 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
     async channels(section:string){
       if(!nameOk(section))throw new ApiError('invalid','无效射频')
       const s=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}))[section]
-      if(!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||s.band!=='2g'||!['HT20','HE20','EHT20','NOHT'].includes(str(s.htmode))||!/^[A-Z]{2}$/.test(str(s.country))||s.country==='00')return []
+      if(!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||!['2g','5g'].includes(str(s.band))||!['HT20','VHT20','HE20','EHT20','NOHT'].includes(str(s.htmode))||!/^[A-Z]{2}$/.test(str(s.country))||s.country==='00')return []
       if(!await client.checkAccess('ubus','iwinfo','freqlist'))return []
       return supportedChannels(await client.callRead('iwinfo','freqlist',{device:section}),str(s.band))
     },

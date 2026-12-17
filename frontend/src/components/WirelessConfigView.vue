@@ -85,7 +85,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <div v-if="radio" class="entry">
           <label class="row"><input v-model="radioDisabled" type="checkbox">禁用射频</label>
           <label class="row"><input v-model="auto" type="checkbox" @change="fixedChannel=''">使用自动信道</label>
-          <p v-if="channelError" class="sub">{{ channelError }}</p><label v-if="channels.length&&!auto">固定信道（实际硬件支持的 2.4 GHz 20 MHz）<select v-model="fixedChannel"><option value="">保持现状</option><option v-for="c in channels" :key="c">{{ c }}</option></select></label>
+          <p v-if="channelError" class="sub">{{ channelError }}</p><label v-if="channels.length&&!auto">固定信道（实际硬件支持的 2.4/5 GHz 非 DFS 20 MHz）<select v-model="fixedChannel"><option value="">保持现状</option><option v-for="c in channels" :key="c">{{ c }}</option></select></label>
           <label class="row"><input v-model="ack" type="checkbox">已准备备用管理连接</label>
           <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto,fixedChannel),'临时应用射频配置')">临时应用</button>
         </div>

@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Extend hardware-gated 20 MHz channel selection to explicit non-DFS 5 GHz channels; delete previously disabled recognized custom HTTPS feeds only.
+
 - Add guarded simple private LAN subnet migration on independent management interface, dependency preflight, and isolated Linux kernel IPv4/IPv6 isolation test.
 
 - Require actual early isolation chain readback before confirmation; integrate authorized FWX native cached/online feature catalog and update progress, with explicit network consent.
