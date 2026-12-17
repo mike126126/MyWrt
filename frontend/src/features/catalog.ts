@@ -147,12 +147,12 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['examadv', '答题高级设置', '答题开关、重试间隔和记录存储', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
   ]),
   buildGroup(2, '网络接口', 2, 0, [
-    ['wan', '互联网 · WAN', 'WAN 状态及标准 DHCP WAN 自定义 DNS', 'wan', 'available'],
+    ['wan', '互联网 · WAN', 'WAN 状态、标准 DHCP/静态协议及 DNS', 'wan', 'available'],
     ['lan', '局域网 · LAN', 'LAN 状态及现有子网 DHCP 地址池配置', 'lan', 'available'],
     ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['dhcp', 'DHCP 服务', 'DHCP 租期及局域网自定义 DNS', 'dhcp', 'available'],
-    ['ipv6', 'IPv6', '实际地址、委派前缀、路由与 DNS（只读）', 'configuration', 'available'],
-    ['route', '静态路由', '目标网段、网关和接口', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['ipv6', 'IPv6', '实际 IPv6 状态及现有前缀配置', 'configuration', 'available'],
+    ['route', '静态路由', '受限 IPv4 静态路由增删', 'configuration', 'available'],
   ]),
   buildGroup(2, '无线网络', 11, 1, [
     ['radio', '无线射频', '频段、信道与带宽（按硬件能力检测）', 'wireless', 'available'],
@@ -161,10 +161,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['roam', '接入控制', '按设备管理无线接入权限', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
   buildGroup(2, '防火墙与转发', 4, 2, [
-    ['firewall', '防火墙设置', '入站、出站与转发策略', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['firewall', '防火墙设置', '实际区域及策略配置（只读）', 'configuration', 'available'],
     ['ports', '端口转发', '标准 IPv4 TCP/UDP 单端口转发（需确认）', 'configuration', 'available'],
-    ['acl', '通信规则', '按区域、协议与端口控制流量', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['fastnat', 'FastNAT 加速', '转发加速状态与配置', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['acl', '通信规则', '实际通信规则配置（只读）', 'configuration', 'available'],
+    ['fastnat', 'FastNAT 加速', '原生流量卸载状态及关闭', 'configuration', 'available'],
   ]),
   buildGroup(2, '网络工具', 13, 3, [
     ['check', '网络检测', '检查网关、外网与 DNS 解析', 'diagnostics', 'available'],

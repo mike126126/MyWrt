@@ -13,6 +13,7 @@ import LocalSettingsView from './LocalSettingsView.vue'
 import WirelessConfigView from './WirelessConfigView.vue'
 import AdvancedStatusView from './AdvancedStatusView.vue'
 import FwxControlView from './FwxControlView.vue'
+import RoutingConfigView from './RoutingConfigView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
@@ -31,8 +32,10 @@ const auth = useAuthStore()
 const pkgSearch = ref('')
 const deviceControl = ref<'reservation'|'black'|'connections'|'fwx'>('reservation')
 const blackControl=ref<'wan'|'fwx'>('wan')
+const wanControl=ref<'dns'|'protocol'>('dns')
+const v6Control=ref<'status'|'config'>('status')
 const dhcpControl=ref<'lease'|'domains'>('lease')
-watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease'; blackControl.value='wan' })
+watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease'; blackControl.value='wan'; wanControl.value='dns'; v6Control.value='status' })
 const appVersion = __APP_VERSION__
 const gitRevision = __GIT_REVISION__
 
@@ -336,9 +339,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </template>
           <p v-else class="sub">未检测到 WAN 接口。</p>
           <div class="banner" style="margin-top: 12px">
-            <span>WAN 协议及接口仍由原生管理；下方支持标准 DHCP WAN 的自定义 DNS。</span>
+            <span>下方支持标准 DHCP / 静态 WAN 协议及 DHCP WAN 的自定义 DNS；其他协议使用原生页面。</span>
           </div>
-          <NetworkConfigView mode="wan" />
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button :class="['pill',{on:wanControl==='dns'}]" @click="wanControl='dns'">DNS</button>
+            <button :class="['pill',{on:wanControl==='protocol'}]" @click="wanControl='protocol'">WAN 协议</button>
+          </div>
+          <NetworkConfigView v-if="wanControl==='dns'" mode="wan" />
+          <RoutingConfigView v-else mode="wan" />
         </template>
 
         <!-- LAN readonly -->
@@ -372,7 +380,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <LocalSettingsView v-else mode="domains" />
         </template>
 
-        <AdvancedStatusView v-else-if="activeFeature.id === 'ipv6' || activeFeature.id === 'admin'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <template v-else-if="activeFeature.id === 'ipv6'">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button :class="['pill',{on:v6Control==='status'}]" @click="v6Control='status'">状态</button>
+            <button :class="['pill',{on:v6Control==='config'}]" @click="v6Control='config'">前缀配置</button>
+          </div>
+          <AdvancedStatusView v-if="v6Control==='status'" mode="ipv6" />
+          <RoutingConfigView v-else mode="ipv6" />
+        </template>
+        <AdvancedStatusView v-else-if="activeFeature.id === 'admin'" mode="admin" />
+        <RoutingConfigView v-else-if="activeFeature.id === 'route' || activeFeature.id === 'firewall' || activeFeature.id === 'acl' || activeFeature.id === 'fastnat'" :key="activeFeature.id" :mode="activeFeature.id" />
         <WirelessConfigView v-else-if="activeFeature.id === 'guest'" guest-only />
 
         <!-- Wireless readonly -->
