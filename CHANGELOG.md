@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add Nikki subscription metadata, guarded creation and URL replacement, explicit native subscription updates and selection of configured subscriptions; existing URLs and header values are not displayed.
+
 - Add standard DHCPv6 address-request and IPv6 DNS settings, plus guarded enable/disable of existing LAN-to-WAN reject/drop rules.
 
 - Add explicit HTTPS custom feed append with revision/readback protection and single-version native catalog installation of non-core packages.

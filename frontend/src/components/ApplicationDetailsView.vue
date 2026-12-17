@@ -7,6 +7,7 @@ import { ApiError,describeError } from '@/api/errors'
 import type {PluginSummary,PluginAccessRow,NikkiSwitch} from '@/api/plugin-config'
 import { safeNativePluginPath } from '@/features/native-compat'
 import TailnetStatusView from './TailnetStatusView.vue'
+import NikkiProfilesView from './NikkiProfilesView.vue'
 const props=defineProps<{app:DiscoveredApplication}>()
 const rows=ref<Awaited<ReturnType<typeof api.applications.serviceStatus>>>([]),loading=ref(false),error=ref('')
 const config=ref<PluginSummary|null>(null),configError=ref('')
@@ -132,6 +133,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();co
       <p v-if="config.truncated" class="sub">仅展示前 100 条配置规则。</p>
     </template>
   </div>
+  <NikkiProfilesView v-if="app.id==='nikki'" :blocked="!!pending||busy||loading" />
   <TailnetStatusView v-if="app.id==='tailscale'" />
   <a v-if="safeNativePluginPath(app.luciPath)" class="primary" :href="safeNativePluginPath(app.luciPath)">打开插件管理</a>
 </template>

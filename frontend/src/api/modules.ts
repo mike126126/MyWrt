@@ -11,6 +11,7 @@ import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
 import {createAdvancedStatusApi} from './advanced-status'
 import {createFwxFeatureEditor} from './fwx-feature-editor'
+import {createNikkiProfilesApi} from './nikki-profiles'
 import {createFwxApi} from './fwx-control'
 import {createFwxNativeApi} from './fwx-native'
 import {createHarborMutationApi} from './harbor-mutation'
@@ -542,6 +543,7 @@ export function createApiModules(client: ApiClient) {
     maintenance: createMaintenanceApi(client,transaction),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
+    nikkiProfiles: createNikkiProfilesApi(client,transaction),
     tailnet: createTailnetApi(client,transaction),
     restore: createRestoreApi(client,transaction),
     firmware: createFirmwareApi(client,transaction),
