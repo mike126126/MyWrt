@@ -4,6 +4,7 @@ import {api} from '@/api'
 import {useAuthStore} from '@/stores/auth'
 import {ApiError,describeError} from '@/api/errors'
 import FwxFeatureEditor from './FwxFeatureEditor.vue'
+import FwxOnlineView from './FwxOnlineView.vue'
 const props=defineProps<{mode:'category'|'history'|'visits'|'classes'|'custom'|'feature'}>()
 const auth=useAuthStore()
 const category=ref<Awaited<ReturnType<typeof api.fwxRecords.category>>|null>(null),visits=ref<Awaited<ReturnType<typeof api.fwxRecords.visits>>|null>(null),history=ref<Awaited<ReturnType<typeof api.fwxRecords.history>>|null>(null),classes=ref<Awaited<ReturnType<typeof api.fwxRecords.classes>>|null>(null),custom=ref<Awaited<ReturnType<typeof api.fwxRecords.custom>>|null>(null),feature=ref<Awaited<ReturnType<typeof api.fwxRecords.feature>>|null>(null)
@@ -55,7 +56,8 @@ onMounted(()=>{if(props.mode!=='custom')void load()});onBeforeUnmount(()=>{activ
     </template>
     <template v-if="mode==='classes'"><div v-for="r in classes??[]" :key="r.id??r.name" class="row between line"><b>{{ r.name }}</b><small>ID {{ r.id??'未知' }}</small></div></template>
     <FwxFeatureEditor v-if="mode==='custom'" />
-    <template v-if="mode==='feature'&&feature"><p>已加载：{{ feature.loaded===null?'未知':feature.loaded?'是':'否' }} · {{ feature.version||'未知版本' }}</p><p>格式 {{ feature.format||'未知' }} · 应用 {{ feature.count??'未知' }}</p><p class="sub">在线更新保留原生插件流程，不读取授权令牌或自动访问第三方服务。</p></template>
+    <template v-if="mode==='feature'&&feature"><p>已加载：{{ feature.loaded===null?'未知':feature.loaded?'是':'否' }} · {{ feature.version||'未知版本' }}</p><p>格式 {{ feature.format||'未知' }} · 应用 {{ feature.count??'未知' }}</p><p class="sub">在线更新使用原生插件授权，不读取或显示授权令牌。</p></template>
+    <FwxOnlineView v-if="mode==='feature'" />
     <button v-if="mode!=='custom'" class="link" :disabled="busy" @click="load">{{ busy?'读取中…':'重新读取' }}</button>
   </template>
 </template>

@@ -137,3 +137,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - 无线 AP 启停与 WPA2/WPA3 切换；管理员明确确认的普通单行 root cron 新增/替换/删除；非核心软件包升级及卸载。以上均保留原生权限与回读校验，尚未实机验证。
 
 - P0 新增 firewall4 专用强制网关隔离：独立 inet prerouting priority -310 MAC+LAN 入口规则，先于 Nikki mangle/dstnat；新建前核验有效租约、关闭流量卸载、原生权限、nft -c，原生 UCI include 临时应用与回滚。会阻断选定设备的网关 IP/DNS/DHCP/管理，不保证同层 LAN、其他网关或硬件旁路，不在安装时自动启用。生成文件保留以支持回滚，最多 128 份；系统升级后需核对文件是否保留。实机验证必需。
+
+- 强制隔离确认前增加运行规则精确核对；FWX 在线特征库接入官方 get_feature_online_list / start_feature_online_update / get_feature_online_update_status，保留原生授权，只在主动操作联网，显示原生进度，缺少清单 MD5 不启动。实际服务器及重载待实机。

@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Require actual early isolation chain readback before confirmation; integrate authorized FWX native cached/online feature catalog and update progress, with explicit network consent.
+
 - Add explicitly confirmed firewall4 early prerouting gateway isolation, deterministic validated per-device nftables snippets, native rollback, and chain presence checks. No new package paths, no automatic activation.
 
 - Add AP enable/disable and personal encryption switching, explicit custom root cron CRUD, guarded non-core package lifecycle.

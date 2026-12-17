@@ -12,6 +12,7 @@ export interface UciPlan {
   label: string
   matches: (raw: unknown) => boolean
   verify: (sections: Record<string, UciSection>) => boolean
+  verifyRuntime?: () => Promise<boolean>
 }
 export interface PendingConfig { label: string; deadline: number; recoverAfter: number }
 type Active = { plan: UciPlan; sid: SessionInfo; status: PendingConfig; confirmedApply: boolean }
@@ -148,6 +149,7 @@ export function createUciTransaction(client: ApiClient) {
         if (!a.confirmedApply || !noChanges(await client.callRead('uci','changes')) ||
           !a.plan.verify(uciValues(await client.callRead('uci','get',{config:a.plan.config,...(a.plan.verifyType?{type:a.plan.verifyType}:{})}))))
           throw new ApiError('invalid','配置状态不一致，禁止确认')
+        if(a.plan.verifyRuntime&&!await a.plan.verifyRuntime())throw new ApiError('invalid','运行规则未核对，禁止确认；请等待原生回滚')
         same(sid)
         if (Date.now() >= a.status.deadline) throw new ApiError('invalid','确认窗口已结束')
       }

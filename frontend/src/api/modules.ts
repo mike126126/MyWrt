@@ -11,6 +11,7 @@ import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
 import {createAdvancedStatusApi} from './advanced-status'
 import {createFwxFeatureEditor} from './fwx-feature-editor'
+import {createFwxOnlineApi} from './fwx-online'
 import {createNikkiProfilesApi} from './nikki-profiles'
 import {createFwxApi} from './fwx-control'
 import {createFwxNativeApi} from './fwx-native'
@@ -536,6 +537,7 @@ export function createApiModules(client: ApiClient) {
     fwx: createFwxApi(client,transaction),
     fwxNative: createFwxNativeApi(client,transaction),
     fwxFeatureEditor: createFwxFeatureEditor(client,transaction),
+    fwxOnline: createFwxOnlineApi(client,transaction),
     fwxRecords: createFwxRecordsApi(client),
     files: createFilesApi(client),
     harbor: createHarborMutationApi(client,transaction),

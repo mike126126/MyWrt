@@ -223,9 +223,22 @@ esac
 	if [ "$action" = probe ]; then
 		valid=false
 		present=false
+		rule_valid=false
 		if [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$file" ] && [ ! -L "$file" ] && render_isolation | cmp -s - "$file"; then valid=true; fi
-		if nft list chain inet fw4 "$chain" >/dev/null 2>&1; then present=true; fi
-		printf '{"ok":true,"file_valid":%s,"chain_present":%s}\n' "$valid" "$present"
+		if nft list chain inet fw4 "$chain" >/dev/null 2>&1; then
+			present=true
+			if nft -nn -y list chain inet fw4 "$chain" 2>/dev/null | awk -v chain="$chain" -v device="$device" -v mac="$mac" '
+				{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)}
+				!length($0) {next}
+				{n++}
+				n==1 && $0=="table inet fw4 {" {ok++}
+				n==2 && $0=="chain " chain " {" {ok++}
+				n==3 && $0=="type filter hook prerouting priority -310; policy accept;" {ok++}
+				n==4 && index($0,"iifname \"" device "\" ether saddr " mac " counter packets ")==1 && $0 ~ /counter packets [0-9]+ bytes [0-9]+ drop$/ {ok++}
+				(n==5 || n==6) && $0=="}" {ok++}
+				END {exit !(n==6 && ok==6)}'; then rule_valid=true; fi
+		fi
+		printf '{"ok":true,"file_valid":%s,"chain_present":%s,"rule_valid":%s}\n' "$valid" "$present" "$rule_valid"
 		return
 	fi
 	[ "$action" = stage ] || iso_fail

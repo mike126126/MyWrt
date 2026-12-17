@@ -152,22 +152,23 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
     const safe=cap.ok===true&&standardZones(sections)&&defaults.length===1&&['flow_offloading','flow_offloading_hw'].every(k=>defaults[0]?.[k]===undefined||defaults[0]?.[k]==='0')&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/.test(device)
     const rows=Object.entries(sections).map(([k,s])=>isolationRow(k,s)).filter(r=>r!==null).slice(0,128)
     const status=await Promise.all(rows.map(async row=>{
-      try{const r=await client.callRead<{ok?:unknown;file_valid?:unknown;chain_present?:unknown}>('mywrt.isolation','probe',{mac:row.mac,device:row.device});return {...row,valid:r.ok===true&&r.file_valid===true,present:r.ok===true&&r.chain_present===true}}catch{return {...row,valid:false,present:false}}
+      try{const r=await client.callRead<{ok?:unknown;file_valid?:unknown;chain_present?:unknown;rule_valid?:unknown}>('mywrt.isolation','probe',{mac:row.mac,device:row.device});return {...row,valid:r.ok===true&&r.file_valid===true,present:r.ok===true&&r.chain_present===true&&r.rule_valid===true}}catch{return {...row,valid:false,present:false}}
     }))
     return {device,rows:status,candidates:parseLeaseCandidates(leases),safe,canWrite:await configPermissions(client,'firewall',['add','delete'])&&await client.checkAccess('ubus','mywrt.isolation','stage')}
   }
   async function setIsolation(mac:string,device:string,remove=false){
     return tx.run(async()=>{
       const row=isolationSpec(mac,device),all=await read('firewall')
+      const verifyRuntime=async()=>{const p=await client.callRead<{ok?:unknown;file_valid?:unknown;chain_present?:unknown;rule_valid?:unknown}>('mywrt.isolation','probe',{mac:row.mac,device:row.device});return p.ok===true&&(remove?p.chain_present===false:p.file_valid===true&&p.chain_present===true&&p.rule_valid===true)}
       if(remove){
         if(!all[row.section]||!isolationRow(row.section,all[row.section]!))throw new ApiError('invalid','仅移除 MyWrt 独立隔离规则')
-        return {config:'firewall',method:'delete',args:{section:row.section},label:'解除设备网关隔离 '+row.mac,matches:raw=>exactDeltas(raw,'firewall',[['remove',row.section]]),verify:rows=>!Object.hasOwn(rows,row.section)}
+        return {config:'firewall',method:'delete',args:{section:row.section},label:'解除设备网关隔离 '+row.mac,verifyRuntime,matches:raw=>exactDeltas(raw,'firewall',[['remove',row.section]]),verify:rows=>!Object.hasOwn(rows,row.section)}
       }
       const current=await isolation()
       if(!current.safe||!current.canWrite||current.device!==device||!current.candidates.some(r=>r.mac===row.mac)||Object.hasOwn(all,row.section))throw new ApiError('unsupported','需标准 firewall4、关闭流量卸载及有效 LAN 租约')
       const staged=await client.callWrite<{ok?:unknown}>('mywrt.isolation','stage',{mac:row.mac,device:row.device},{timeout:15000})
       if(staged.ok!==true)throw new ApiError('invalid','内核规则语法或隔离文件校验失败')
-      return {config:'firewall',method:'add',args:{type:'include',name:row.section,values:row.values},label:'隔离设备网关 IP 流量 '+row.mac,
+      return {config:'firewall',method:'add',args:{type:'include',name:row.section,values:row.values},label:'隔离设备网关 IP 流量 '+row.mac,verifyRuntime,
         matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'firewall',[[cmd,row.section,'include'],...Object.entries(row.values).map(([k,v])=>['set',row.section,k,v])])),
         verify:rows=>!!rows[row.section]&&!!isolationRow(row.section,rows[row.section]!)}
     })
