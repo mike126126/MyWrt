@@ -3,6 +3,7 @@ import {onMounted,onBeforeUnmount,ref,watch} from 'vue'
 import {api} from '@/api'
 import {useAuthStore} from '@/stores/auth'
 import {ApiError,describeError} from '@/api/errors'
+import FwxFeatureEditor from './FwxFeatureEditor.vue'
 const props=defineProps<{mode:'category'|'history'|'visits'|'classes'|'custom'|'feature'}>()
 const auth=useAuthStore()
 const category=ref<Awaited<ReturnType<typeof api.fwxRecords.category>>|null>(null),visits=ref<Awaited<ReturnType<typeof api.fwxRecords.visits>>|null>(null),history=ref<Awaited<ReturnType<typeof api.fwxRecords.history>>|null>(null),classes=ref<Awaited<ReturnType<typeof api.fwxRecords.classes>>|null>(null),custom=ref<Awaited<ReturnType<typeof api.fwxRecords.custom>>|null>(null),feature=ref<Awaited<ReturnType<typeof api.fwxRecords.feature>>|null>(null)
@@ -22,12 +23,12 @@ async function load(){
       if(!candidates.value.length){const r=await api.fwxRecords.candidates();if(valid())candidates.value=r}
       if(mac.value){const r=await api.fwxRecords.history(mac.value,c.signal);if(valid())history.value=r}
     }else if(props.mode==='classes'){const r=await api.fwxRecords.classes(c.signal);if(valid())classes.value=r}
-    else if(props.mode==='custom'){const r=await api.fwxRecords.custom(c.signal);if(valid())custom.value=r}
+    else if(props.mode==='custom'){return}
     else {const r=await api.fwxRecords.feature(c.signal);if(valid())feature.value=r}
   }catch(e){if(valid())error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active&&!c.signal.aborted)busy.value=false}
 }
-onMounted(()=>void load());onBeforeUnmount(()=>{active=false;clear()})
+onMounted(()=>{if(props.mode!=='custom')void load()});onBeforeUnmount(()=>{active=false;clear()})
 </script>
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器读取插件记录。</p>
@@ -53,8 +54,8 @@ onMounted(()=>void load());onBeforeUnmount(()=>{active=false;clear()})
       <p v-if="history" class="sub">共 {{ history.total }} 项，最多显示 200 项。</p>
     </template>
     <template v-if="mode==='classes'"><div v-for="r in classes??[]" :key="r.id??r.name" class="row between line"><b>{{ r.name }}</b><small>ID {{ r.id??'未知' }}</small></div></template>
-    <template v-if="mode==='custom'"><div v-for="r in custom??[]" :key="r.id??r.name" class="entry"><b>{{ r.name }}</b><div>应用 ID {{ r.id??'未知' }} · 分类 {{ r.category??'未知' }} · 特征 {{ r.features??'未知' }} 项</div></div><p class="sub">自定义特征编辑仍走原生管理，避免覆盖未识别的匹配字段。</p></template>
+    <FwxFeatureEditor v-if="mode==='custom'" />
     <template v-if="mode==='feature'&&feature"><p>已加载：{{ feature.loaded===null?'未知':feature.loaded?'是':'否' }} · {{ feature.version||'未知版本' }}</p><p>格式 {{ feature.format||'未知' }} · 应用 {{ feature.count??'未知' }}</p><p class="sub">在线更新保留原生插件流程，不读取授权令牌或自动访问第三方服务。</p></template>
-    <button class="link" :disabled="busy" @click="load">{{ busy?'读取中…':'重新读取' }}</button>
+    <button v-if="mode!=='custom'" class="link" :disabled="busy" @click="load">{{ busy?'读取中…':'重新读取' }}</button>
   </template>
 </template>

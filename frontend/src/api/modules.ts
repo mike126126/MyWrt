@@ -10,6 +10,7 @@ import { createPluginConfigApi } from './plugin-config'
 import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
 import {createAdvancedStatusApi} from './advanced-status'
+import {createFwxFeatureEditor} from './fwx-feature-editor'
 import {createFwxApi} from './fwx-control'
 import {createFwxNativeApi} from './fwx-native'
 import {createHarborMutationApi} from './harbor-mutation'
@@ -533,6 +534,7 @@ export function createApiModules(client: ApiClient) {
     advancedStatus: createAdvancedStatusApi(client,transaction),
     fwx: createFwxApi(client,transaction),
     fwxNative: createFwxNativeApi(client,transaction),
+    fwxFeatureEditor: createFwxFeatureEditor(client,transaction),
     fwxRecords: createFwxRecordsApi(client),
     files: createFilesApi(client),
     harbor: createHarborMutationApi(client,transaction),

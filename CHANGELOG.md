@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add native FWX custom application/feature editing using the upstream whole-list schema, preserving IDs and checking full-list readback; no silent overwrite of unknown fields.
+
 - Add guarded SSH port editing, HTTPS redirect enabling on existing HTTPS listener, and read-only target LAN subnet migration preflight.
 
 - Add guarded Tailscale LAN route advertisement/acceptance with native preference readback, and rescheduling of existing simple cron jobs without revealing or editing command text.
