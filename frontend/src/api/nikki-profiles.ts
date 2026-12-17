@@ -20,7 +20,7 @@ export function createNikkiProfilesApi(client:ApiClient,tx:UciTransaction){
       const s=configs.config
       if(!s||s['.type']!=='config')return bad('未识别 Nikki 标准配置')
       const profile=str(s.profile)
-      return {rows:projectSubscriptions(all),active:profile.startsWith('subscription:')&&idOk(profile.slice(13))?profile.slice(13):'',enabled:s.enabled==='1'?true:s.enabled==='0'?false:null,canSet:await configPermissions(client,'nikki',['set']),canAdd:await configPermissions(client,'nikki',['add']),canUpdate:await client.checkAccess('ubus','luci.nikki','update_subscription')}
+      return {rows:projectSubscriptions(all),active:profile.startsWith('subscription:')&&idOk(profile.slice(13))?profile.slice(13):'',enabled:s.enabled==='1'?true:s.enabled==='0'?false:null,canSet:await configPermissions(client,'nikki',['set']),canAdd:await configPermissions(client,'nikki',['add']),canRemove:await configPermissions(client,'nikki',['delete']),canUpdate:await client.checkAccess('ubus','luci.nikki','update_subscription')}
     },
     async save(id:string,url:string,agent:string,prefer:string,create:boolean){
       const value=subscriptionUrl(url)
@@ -41,6 +41,14 @@ export function createNikkiProfilesApi(client:ApiClient,tx:UciTransaction){
         return {config:'nikki',verifyType:'subscription',method:'set',args:{section:id,values:Object.fromEntries(delta)},label:'修改 Nikki 订阅 '+id,
           matches:raw=>exactDeltas(raw,'nikki',delta.map(([k,v])=>['set',id,k,v])),
           verify:rows=>rows[id]?.['.type']==='subscription'&&Object.entries(values).every(([k,v])=>rows[id]?.[k]===v)}
+      })
+    },
+    async remove(id:string){
+      if(!idOk(id))return bad('订阅名称无效')
+      return tx.run(async()=>{
+        const [rows,configs,headers]=await Promise.all([read('subscription'),read('config'),read('subscription_header')])
+        if(!projectSubscriptions(rows).some(r=>r.id===id)||configs.config?.['.type']!=='config'||configs.config?.profile==='subscription:'+id||Object.values(headers).some(h=>h.subscription===id))return bad('仅允许移除未选用且没有自定义请求头的订阅；其他情况使用原生管理')
+        return {config:'nikki',verifyType:'subscription',method:'delete',args:{section:id},label:'删除未使用 Nikki 订阅 '+id,matches:raw=>exactDeltas(raw,'nikki',[['remove',id]]),verify:all=>!Object.hasOwn(all,id)}
       })
     },
     async activate(id:string){

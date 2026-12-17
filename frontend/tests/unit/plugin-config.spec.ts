@@ -1,3 +1,4 @@
+import {nikkiPriorityOrder,projectMixin} from '@/api/plugin-config'
 import {describe,expect,it} from 'vitest'
 import {parseNikki,parseOaf,editableNikkiRule,parseTailscale,nikkiSwitches} from '@/api/plugin-config'
 describe('Plugin config schema projections',()=>{
@@ -40,4 +41,12 @@ it('recognizes only exact MyWrt Nikki ownership',()=>{
 it('only permits explicit standard Nikki global switches',()=>{
   expect(nikkiSwitches({'.type':'proxy',router_proxy:'1',lan_proxy:'0',ipv6_proxy:'auto',enabled:'1',secret:'x'})).toEqual([{key:'router_proxy',enabled:true},{key:'lan_proxy',enabled:false}])
   expect(nikkiSwitches({'.type':'other',router_proxy:'1'})).toEqual([])
+})
+
+it('moves one known MAC ahead of the default rule without changing other section order',()=>{
+ const rows={config:{'.type':'config','.index':0},fallback:{'.type':'lan_access_control','.index':1,enabled:'1',dns:'1',proxy:'1'},other:{'.type':'mixin','.index':2},device:{'.type':'lan_access_control','.index':3,enabled:'1',dns:'0',proxy:'0',mac:['02:11:22:33:44:55']}}
+ expect(nikkiPriorityOrder(rows,'device')).toEqual({after:['config','device','fallback','other'],delta:[['order','device',1]]})
+ expect(()=>nikkiPriorityOrder(rows,'fallback')).toThrow()
+ expect(projectMixin({'.type':'mixin',mode:'rule',secret:'hidden'})?.mode).toBe('rule')
+ expect(JSON.stringify(projectMixin({'.type':'mixin',secret:'hidden'}))).not.toContain('hidden')
 })

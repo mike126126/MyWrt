@@ -6,7 +6,25 @@ import {validFwxMac} from './fwx-control'
 type Value=boolean|string|null
 export interface PluginFlag {label:string;value:Value}
 export interface PluginAccessRow {section:string;editable:boolean;managed:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
-export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean;canAddRemove?:boolean;globalSwitches?:NikkiSwitch[]}
+export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean;canAddRemove?:boolean;canOrder?:boolean;globalSwitches?:NikkiSwitch[];mixin?:NikkiMixin}
+export type NikkiMixin={mode:string;log_level:string;dns_mode:string;dns_ipv6:string;ipv6:string;selection_cache:string}
+const MIXIN_OPTIONS:Record<keyof NikkiMixin,string[]>={mode:['rule','global','direct'],log_level:['silent','error','warning','info','debug'],dns_mode:['fake-ip','redir-host'],dns_ipv6:['0','1'],ipv6:['0','1'],selection_cache:['0','1']}
+export function projectMixin(raw:unknown):NikkiMixin|undefined{
+  const s=obj(raw)
+  if(s?.['.type']!=='mixin')return undefined
+  return Object.fromEntries(Object.entries(MIXIN_OPTIONS).map(([k,opts])=>[k,typeof s[k]==='string'&&opts.includes(s[k] as string)?s[k]:''])) as NikkiMixin
+}
+export function nikkiPriorityOrder(rows:Record<string,unknown>,section:string){
+  const entries=Object.entries(rows)
+  if(entries.length>512||entries.some(([k,v])=>! /^[A-Za-z0-9_]{1,64}$/.test(k)||!obj(v)||!Number.isInteger(obj(v)?.['.index'])))throw new ApiError('unsupported','无法核对完整 Nikki 配置顺序')
+  const old=entries.sort((a,b)=>Number(obj(a[1])?.['.index'])-Number(obj(b[1])?.['.index']))
+  if(old.some((r,i)=>obj(r[1])?.['.index']!==i))throw new ApiError('unsupported','Nikki 配置顺序不连续')
+  if(!editableNikkiRule(section,rows[section]))throw new ApiError('invalid','仅允许提升标准单 MAC 规则')
+  const before=old.map(([k])=>k),first=old.findIndex(([,v])=>obj(v)?.['.type']==='lan_access_control'),index=before.indexOf(section)
+  if(first<0||index<=first)throw new ApiError('invalid','已经是首个 LAN 规则')
+  const after=[...before];after.splice(index,1);after.splice(first,0,section)
+  return {after,delta:[['order',section,first]]}
+}
 export const NIKKI_SWITCHES=['router_proxy','lan_proxy','ipv4_proxy','ipv6_proxy','ipv4_dns_hijack','ipv6_dns_hijack'] as const
 export type NikkiSwitchKey=typeof NIKKI_SWITCHES[number]
 export interface NikkiSwitch {key:NikkiSwitchKey;enabled:boolean}
@@ -55,7 +73,7 @@ export function parseNikki(raw:unknown):PluginSummary {
     ipv4:list(s?.ip,/^[0-9.]{7,15}$/),
     ipv6:list(s?.ip6,/^[0-9A-Fa-f:.]{2,45}$/),
   }))
-  return {kind:'nikki',flags,rules,truncated:acl.length>100,globalSwitches:nikkiSwitches(proxy)}
+  return {kind:'nikki',flags,rules,truncated:acl.length>100,globalSwitches:nikkiSwitches(proxy),mixin:projectMixin(rows.mixin)}
 }
 export function parseOaf(raw:unknown):PluginSummary {
   const rows=values(raw)
@@ -88,7 +106,7 @@ export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
       // Only selected types/options are projected. Nikki profiles, subscriptions,
       // auth, proxy secrets and FWX feature tokens are never returned to the UI.
       // Request named types individually rather than reading full plugin config.
-      const types=config==='nikki'?['config','proxy','lan_access_control']:config==='fwx'?['appfilter','macfilter','record']:['settings']
+      const types=config==='nikki'?['config','proxy','mixin','lan_access_control']:config==='fwx'?['appfilter','macfilter','record']:['settings']
       const results=await Promise.all(types.map(type=>client.callRead<unknown>('uci','get',{config,type},{signal})))
       const all:Record<string,unknown>=Object.create(null)
       for(const raw of results){
@@ -99,7 +117,26 @@ export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
       const result=config==='nikki'?parseNikki({values:all}):config==='fwx'?parseOaf({values:all}):parseTailscale({values:all})
       result.canEdit=config==='nikki'&&await configPermissions(client,'nikki',['set'])
       result.canAddRemove=config==='nikki'&&await configPermissions(client,'nikki',['add','delete'])
+      result.canOrder=config==='nikki'&&await configPermissions(client,'nikki',['order'])
       return result
+    },
+    async prioritizeNikkiRule(section:string){
+      return tx.run(async()=>{
+        const all=uciValues(await client.callRead('uci','get',{config:'nikki'}))
+        const {after,delta}=nikkiPriorityOrder(all,section)
+        return {config:'nikki',method:'order',args:{sections:after},label:'提升 Nikki 单设备规则优先级',
+          matches:raw=>exactDeltas(raw,'nikki',delta),
+          verify:rows=>JSON.stringify(Object.entries(rows).sort((a,b)=>Number(a[1]['.index'])-Number(b[1]['.index'])).map(([k])=>k))===JSON.stringify(after)}
+      })
+    },
+    async setMixin(key:keyof NikkiMixin,before:string,next:string){
+      return tx.run(async()=>{
+        if(!Object.hasOwn(MIXIN_OPTIONS,key)||!MIXIN_OPTIONS[key].includes(next)||!MIXIN_OPTIONS[key].includes(before)||before===next)throw new ApiError('invalid','无效混入选项')
+        const rows=uciValues(await client.callRead('uci','get',{config:'nikki',type:'mixin'}))
+        if(projectMixin(rows.mixin)?.[key]!==before)throw new ApiError('invalid','混入配置已变化')
+        return {config:'nikki',method:'set',args:{section:'mixin',values:{[key]:next}},label:'Nikki 混入 '+key,
+          matches:raw=>exactDeltas(raw,'nikki',[['set','mixin',key,next]]),verify:rows=>projectMixin(rows.mixin)?.[key]===next}
+      })
     },
     async setNikkiSwitch(key:NikkiSwitchKey,before:boolean,next:boolean){
       return tx.run(async()=>{

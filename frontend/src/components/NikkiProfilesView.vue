@@ -5,9 +5,9 @@ import {useAuthStore} from '@/stores/auth'
 import {ApiError,describeError} from '@/api/errors'
 const props=defineProps<{blocked:boolean}>(),auth=useAuthStore()
 const data=ref<Awaited<ReturnType<typeof api.nikkiProfiles.read>>|null>(null)
-const id=ref(''),url=ref(''),agent=ref('mihomo'),prefer=ref('remote'),creating=ref(false),editing=ref(false),ack=ref(false),busy=ref(false),error=ref(''),message=ref('')
+const id=ref(''),url=ref(''),agent=ref('mihomo'),prefer=ref('remote'),creating=ref(false),editing=ref(false),removing=ref(''),ack=ref(false),busy=ref(false),error=ref(''),message=ref('')
 let active=true
-function clear(){url.value='';editing.value=false;ack.value=false;id.value=''}
+function clear(){url.value='';editing.value=false;removing.value='';ack.value=false;id.value=''}
 watch(()=>auth.canManage,v=>{if(!v){clear();data.value=null}})
 watch(()=>props.blocked,v=>{if(v)clear();else void load()})
 async function load(){if(!active||busy.value||props.blocked||!auth.canManage||auth.isMockMode)return;busy.value=true;error.value='';try{const r=await api.nikkiProfiles.read();if(active&&auth.canManage)data.value=r}catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}finally{if(active)busy.value=false}}
@@ -31,8 +31,10 @@ onMounted(()=>void load());onBeforeUnmount(()=>{active=false;clear();data.value=
           <button v-if="r.editable&&data.canSet" class="pill" :disabled="busy||blocked" @click="begin(r)">更换订阅地址</button>
           <button v-if="r.configured&&data.canUpdate" class="pill" :disabled="busy||blocked||!ack" @click="run(()=>api.nikkiProfiles.update(r.id),'原生更新返回成功，已重新读取订阅；请验证节点可用性')">更新订阅</button>
           <button v-if="r.configured&&data.canSet&&data.active!==r.id" class="pill" :disabled="busy||blocked||!ack" @click="run(()=>api.nikkiProfiles.activate(r.id),'临时切换订阅，请核对后确认')">选择配置</button>
+          <button v-if="data.canRemove&&data.active!==r.id" class="pill" :disabled="busy||blocked" @click="clear();removing=r.id">删除订阅</button>
         </div>
       </div>
+      <div v-if="removing&&!blocked" class="entry"><b>删除 {{ removing }}</b><p class="sub">只删除未使用且没有请求头的订阅配置，不删除下载文件。请确认已保存订阅地址。</p><button class="primary" :disabled="busy||!ack" @click="run(()=>api.nikkiProfiles.remove(removing),'临时删除订阅，请确认或回滚')">临时删除</button><button class="pill" :disabled="busy" @click="clear">取消</button></div>
       <button v-if="data.canAdd" class="pill" :disabled="busy||blocked" @click="begin()">新增订阅</button>
       <div v-if="editing&&!blocked" class="entry">
         <label>订阅名称<input v-model="id" :disabled="busy||!creating" maxlength="48"></label>
@@ -41,7 +43,7 @@ onMounted(()=>void load());onBeforeUnmount(()=>{active=false;clear();data.value=
         <label>优先<select v-model="prefer"><option value="remote">远程</option><option value="local">本地</option></select></label>
         <button class="primary" :disabled="busy||!ack||!id||!url" @click="save">临时保存</button><button class="pill" :disabled="busy" @click="clear">取消</button>
       </div>
-      <p class="sub">请求头、删除订阅、本地 YAML 及复杂配置保留原生管理。</p>
+      <p class="sub">请求头、正在使用的订阅删除、本地 YAML 及复杂配置保留原生管理。</p>
     </template>
   </div>
 </template>

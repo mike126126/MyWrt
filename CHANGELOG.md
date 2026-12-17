@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Integrate native Nikki rule priority, scalar mixin options and inactive subscription removal.
+
 - Add reversible pause/resume of recognized existing cron jobs, retaining their command bytes and checking file revision and native reload.
 
 - Add replace/disable/re-enable for recognized custom HTTPS software sources, preserving unrelated lines and redacting existing credentials.

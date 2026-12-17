@@ -7,7 +7,7 @@ export type UciDelta = unknown[]
 export interface UciPlan {
   config: 'dhcp' | 'firewall' | 'network' | 'system' | 'nikki' | 'wireless' | 'fwx' | 'mac_blacklist' | 'tailscale' | 'uhttpd' | 'dropbear'
   verifyType?: 'lan_access_control' | 'wifi-iface' | 'macfilter' | 'appfilter' | 'record' | 'wifi-device' | 'settings' | 'proxy' | 'uhttpd' | 'dropbear' | 'subscription' | 'config'
-  method: 'add' | 'delete' | 'set'
+  method: 'add' | 'delete' | 'set' | 'order'
   args: Record<string, unknown>
   label: string
   matches: (raw: unknown) => boolean
