@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add native available package catalog browsing (APK JSON/OPKG records), and explicitly confirmed upgrade/removal of fixed optional tools with installed-state verification; no forced or arbitrary system package changes.
+
 - Add multiple weekday-specific LAN-to-WAN restriction rules per device and capability-gated fixed 2.4 GHz 20 MHz channel selection without changing country or radio width.
 
 - Add guarded explicit Nikki global proxy/DNS switch editing, Tailscale current exit-node selection with native readback, NTP client enable/disable, Harbor directory pagination/sorting, and local structural verification of downloaded backup archives.

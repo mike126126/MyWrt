@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {packageCommand,feedHosts,packageInventory,searchInventory} from '@/api/optional-packages'
+import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages} from '@/api/optional-packages'
 describe('Native package boundaries',()=>{
  it('limits mutating operations to known packages',()=>{
    expect(packageCommand('install','vnstat2')).toBe('/usr/libexec/package-manager-call install vnstat2')
@@ -24,4 +24,12 @@ describe('Installed package inventory',()=>{
     expect(()=>packageInventory({package_manager:'apk',packages:[null]})).toThrow()
     expect(()=>packageInventory({package_manager:'apk',packages:[{name:'x',version:'a'},{name:'x',version:'b'}]})).toThrow()
   })
+})
+
+it('parses native APK and OPKG catalogs without guessing feed priority',()=>{
+  expect(availablePackages('[{"name":"abc","version":"1"},{"name":"abc","version":"2"}]','apk')).toHaveLength(2)
+  expect(availablePackages('Package: abc\nVersion: 1\n\nPackage: xyz\nVersion: 2\n','opkg')).toEqual([{name:'abc',version:'1'},{name:'xyz',version:'2'}])
+  expect(()=>availablePackages('[{"name":"--force","version":"1"}]','apk')).toThrow()
+  expect(packageCommand('remove','iperf3')).toContain(' remove iperf3')
+  expect(()=>packageCommand('upgrade','kernel' as 'iperf3')).toThrow()
 })

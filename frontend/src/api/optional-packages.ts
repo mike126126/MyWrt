@@ -4,6 +4,7 @@ import {noChanges,type UciTransaction} from './uci-transaction'
 const TOOL='/usr/libexec/package-manager-call'
 export const OPTIONAL_TOOLS=['vnstat2','nlbwmon','iperf3'] as const
 export type OptionalTool=typeof OPTIONAL_TOOLS[number]
+export type PackageAction='update'|'install'|'remove'|'upgrade'
 const FEEDS=['/etc/apk/repositories','/etc/apk/repositories.d/distfeeds.list','/etc/apk/repositories.d/customfeeds.list','/etc/opkg.conf','/etc/opkg/distfeeds.conf','/etc/opkg/customfeeds.conf'] as const
 export function packageInventory(raw:unknown){
   if(!raw||typeof raw!=='object')throw new ApiError('invalid','无法读取软件包清单')
@@ -40,16 +41,37 @@ export function feedHosts(text:string){
   }
   return [...hosts].sort()
 }
-export function packageCommand(action:'update'|'install',name?:OptionalTool){
+export function packageCommand(action:PackageAction,name?:OptionalTool){
   if(action==='update'&&name===undefined)return TOOL+' update'
-  if(action==='install'&&name!==undefined&&OPTIONAL_TOOLS.includes(name))return TOOL+' install '+name
+  if(['install','remove','upgrade'].includes(action)&&name!==undefined&&OPTIONAL_TOOLS.includes(name))return TOOL+' '+action+' '+name
   throw new ApiError('invalid','仅允许固定可选工具及索引更新')
 }
-async function boundedJson(res:Response){
+async function boundedText(res:Response,max=524288){
   if(!res.ok||!res.body)throw new ApiError('server','原生软件包接口未成功响应')
   const reader=res.body.getReader(),decoder=new TextDecoder();let size=0,text=''
-  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>524288)throw new ApiError('invalid','软件包输出过大，请在原生管理核对');text+=decoder.decode(value,{stream:true})}text+=decoder.decode();return JSON.parse(text) as {code?:unknown}}
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw new ApiError('invalid','软件包输出过大，请在原生管理核对');text+=decoder.decode(value,{stream:true})}text+=decoder.decode();return text}
   finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
+export function availablePackages(raw:string,manager:string){
+  if(raw.length>8*1024*1024)throw new ApiError('invalid','软件源索引超出容量')
+  let entries:unknown[]
+  if(manager==='apk'){
+    let json:unknown
+    try{json=JSON.parse(raw)}catch{throw new ApiError('invalid','APK 软件索引格式无效')}
+    if(!Array.isArray(json))throw new ApiError('invalid','APK 软件索引不是列表')
+    entries=json
+  }else if(manager==='opkg'){
+    entries=raw.split(/\r?\n\r?\n/).filter(s=>s.trim()).map(block=>({name:block.match(/^Package:[ \t]*([^\r\n]+)$/m)?.[1]?.trim(),version:block.match(/^Version:[ \t]*([^\r\n]+)$/m)?.[1]?.trim()}))
+  }else throw new ApiError('unsupported','未知软件包管理器')
+  if(entries.length>30000)throw new ApiError('invalid','软件源索引条目过多')
+  const seen=new Map<string,{name:string;version:string}>()
+  for(const e of entries){
+    if(!e||typeof e!=='object')throw new ApiError('invalid','软件源条目无效')
+    const {name,version}=e as {name?:unknown;version?:unknown}
+    if(typeof name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9+_.-]{0,254}$/.test(name)||typeof version!=='string'||!version||version.length>256||/[\x00-\x1f\x7f]/.test(version))throw new ApiError('invalid','软件源名称或版本无效')
+    seen.set(name+'\n'+version,{name,version})
+  }
+  return [...seen.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.version.localeCompare(b.version))
 }
 export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
   async function installed(){
@@ -60,7 +82,20 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
   async function allowed(command:string){return await client.checkAccess('cgi-io','exec','read')&&await client.checkAccess('file',command,'exec')}
   return {
     async inventory(){return packageInventory(await client.callRead('mywrt','packages'))},
-    async market(){const rows=await installed();return {rows:await Promise.all(rows.map(async r=>({...r,canInstall:await allowed(packageCommand('install',r.name))}))),canUpdate:await allowed(packageCommand('update'))}},
+    async catalog(){
+      const sid=client.currentSession,command=TOOL+' list-available'
+      if(!sid||!client.isAuthenticated||client.mode!=='router'||!await allowed(command))throw new ApiError('permission','缺少原生软件源查询权限')
+      const {manager}=packageInventory(await client.callRead('mywrt','packages'))
+      const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),60000)
+      try{
+        if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
+        const res=await fetch('/cgi-bin/cgi-exec',{method:'POST',body:new URLSearchParams({sessionid:sid.sid,command,stderr:'0'}),cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal})
+        const raw=await boundedText(res,8*1024*1024)
+        if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
+        return {manager,rows:availablePackages(raw,manager)}
+      }finally{clearTimeout(timer)}
+    },
+    async market(){const rows=await installed();return {rows:await Promise.all(rows.map(async r=>({...r,canInstall:await allowed(packageCommand('install',r.name)),canRemove:r.installed&&await allowed(packageCommand('remove',r.name)),canUpgrade:r.installed&&await allowed(packageCommand('upgrade',r.name))}))),canUpdate:await allowed(packageCommand('update')),canCatalog:await allowed(TOOL+' list-available')}},
     async feeds(){
       const all=await Promise.all(FEEDS.map(async path=>{
         if(!await client.checkAccess('file',path,'read'))return null
@@ -71,7 +106,7 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
       }))
       return {rows:all.filter(r=>r!==null),canUpdate:await allowed(packageCommand('update'))}
     },
-    async execute(action:'update'|'install',name?:OptionalTool){
+    async execute(action:PackageAction,name?:OptionalTool){
       const command=packageCommand(action,name)
       return tx.guardUpdate(async()=>{
         const sid=client.currentSession
@@ -79,15 +114,25 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
         if(!await allowed(command))throw new ApiError('permission','缺少原生软件包权限')
         const status=await client.callRead<Record<string,unknown>>('mywrt.update','status')
         if(status.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(status.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在软件包操作或未提交配置')
-        if(action==='install'&&(await installed()).some(r=>r.name===name&&r.installed))throw new ApiError('invalid','工具已安装，不自动升级')
+        const before=await installed()
+        if(action==='install'&&before.some(r=>r.name===name&&r.installed))throw new ApiError('invalid','工具已安装，不自动升级')
+        if((action==='remove'||action==='upgrade')&&!before.some(r=>r.name===name&&r.installed))throw new ApiError('invalid','工具尚未安装')
+        if(action==='remove'||action==='upgrade'){
+          const services=name==='vnstat2'?['vnstat','vnstatd']:name==='nlbwmon'?['nlbwmon']:[]
+          for(const service of services){
+            const r=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name:service,skip_running_check:false})
+            if(Object.hasOwn(r,service)&&r[service]?.running!==false)throw new ApiError('invalid','请先停止对应计量服务')
+          }
+        }
         if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
         const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),180000)
         try{
           const res=await fetch('/cgi-bin/cgi-exec',{method:'POST',body:new URLSearchParams({sessionid:sid.sid,command,stderr:'0'}),cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal})
-          const result=await boundedJson(res)
+          const result=JSON.parse(await boundedText(res)) as {code?:unknown}
           if(result.code!==0||client.currentSession!==sid)throw new ApiError('invalid','原生软件包操作未核对成功，请勿重复执行')
           const after=await installed()
-          if(action==='install'&&!after.some(r=>r.name===name&&r.installed))throw new ApiError('invalid','原生响应成功但未核对到已安装工具')
+          if((action==='install'||action==='upgrade')&&!after.some(r=>r.name===name&&r.installed))throw new ApiError('invalid','原生响应成功但未核对到已安装工具')
+          if(action==='remove'&&after.some(r=>r.name===name&&r.installed))throw new ApiError('invalid','原生响应成功但工具仍在清单中')
           return after
         }finally{clearTimeout(timer)}
       })

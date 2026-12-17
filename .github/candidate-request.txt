@@ -3,3 +3,4 @@ build-only; no publication; refreshed after work mode and access controls
 # work-mode literal type fix
 # integrated candidate: Nikki, Tailnet, Harbor, NTP, backup verification
 # integrated device schedules and hardware channel selection
+# integrated package catalog and optional package lifecycle
