@@ -35,9 +35,10 @@ const pkgSearch = ref('')
 const deviceControl = ref<'reservation'|'black'|'connections'|'fwx'>('reservation')
 const blackControl=ref<'wan'|'fwx'>('wan')
 const wanControl=ref<'dns'|'protocol'>('dns')
+const lanControl=ref<'pool'|'address'>('pool')
 const v6Control=ref<'status'|'config'>('status')
 const dhcpControl=ref<'lease'|'domains'>('lease')
-watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease'; blackControl.value='wan'; wanControl.value='dns'; v6Control.value='status' })
+watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease'; blackControl.value='wan'; wanControl.value='dns'; lanControl.value='pool'; v6Control.value='status' })
 const appVersion = __APP_VERSION__
 const gitRevision = __GIT_REVISION__
 
@@ -363,9 +364,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </template>
           <p v-else class="sub">未检测到 LAN 接口。</p>
           <div class="banner" style="margin-top: 12px">
-            <span>LAN 管理地址及子网改动仍使用原生页面；下方支持安全调整现有子网的 DHCP 地址池。</span>
+            <span>支持现有子网内管理地址及 DHCP 地址池调整；跨子网迁移仍使用原生页面。</span>
           </div>
-          <NetworkConfigView mode="pool" />
+          <div class="row" style="gap:8px;flex-wrap:wrap"><button :class="['pill',{on:lanControl==='pool'}]" @click="lanControl='pool'">地址池</button><button :class="['pill',{on:lanControl==='address'}]" @click="lanControl='address'">管理地址</button></div>
+          <NetworkConfigView v-if="lanControl==='pool'" mode="pool" />
+          <RoutingConfigView v-else mode="lan" />
         </template>
 
         <!-- DHCP readonly -->

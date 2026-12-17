@@ -1,8 +1,8 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
 import {configPermissions,exactDeltas,uciValues,type UciTransaction,type UciSection,type UciPlan} from './uci-transaction'
-import {parseLanSubnet,ipv4Dns} from './network-config'
-export type RoutingMode='ipv6'|'route'|'firewall'|'acl'|'fastnat'|'wan'
+import {parseLanSubnet,ipv4Dns,validPool} from './network-config'
+export type RoutingMode='ipv6'|'route'|'firewall'|'acl'|'fastnat'|'wan'|'lan'
 const str=(v:unknown)=>typeof v==='string'?v:''
 const list=(v:unknown):string[]=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):typeof v==='string'?[v]:[]
 const named=(v:string)=>/^[A-Za-z0-9_]{1,64}$/.test(v)
@@ -36,10 +36,11 @@ function routeRow(section:string,s:UciSection){
     fields(s).join(',')==='gateway,interface,metric,target'&&!!ipv4Network(target)&&!!number(gateway)&&/^\d{1,4}$/.test(metric)}
 }
 function standardWan(s:UciSection|undefined):boolean{
-  return !!s&&s['.type']==='interface'&&['dhcp','static'].includes(str(s.proto))&&!!str(s.device)&&
-    fields(s).every(k=>['proto','device','ipaddr','netmask','gateway','peerdns','dns','metric','ipv6'].includes(k))&&
-    ['ipaddr','netmask','gateway'].every(k=>s[k]===undefined||typeof s[k]==='string')
+  return !!s&&s['.type']==='interface'&&['dhcp','static','pppoe'].includes(str(s.proto))&&!!str(s.device)&&
+    fields(s).every(k=>['proto','device','ipaddr','netmask','gateway','peerdns','dns','metric','ipv6','username','password','keepalive','mtu'].includes(k))&&
+    ['ipaddr','netmask','gateway','username','password'].every(k=>s[k]===undefined||typeof s[k]==='string')
 }
+export const validPppoeCredential=(v:string)=>v.length>0&&new TextEncoder().encode(v).length<=128&&!/[\x00-\x1f\x7f]/.test(v)
 function v6Config(all:Record<string,UciSection>){
   const lan=all.lan,wan6=all.wan6
   return {lanSupported:lan?.['.type']==='interface'&&lan.proto==='static'&&(lan.ip6assign===undefined||/^\d{1,3}$/.test(str(lan.ip6assign))),
@@ -48,7 +49,42 @@ function v6Config(all:Record<string,UciSection>){
 }
 export function createRoutingApi(client:ApiClient,tx:UciTransaction){
   const read=async(config:string)=>uciValues(await client.callRead('uci','get',{config}))
+  const pppoeAvailable=async()=>{
+    const r=await client.callRead<{packages?:{name?:string}[]}>('mywrt','packages')
+    return Array.isArray(r.packages)&&r.packages.some(p=>p.name==='ppp-mod-pppoe')
+  }
+  const lanContext=async()=>{
+    const [network,dhcp,leases,interfaces]=await Promise.all([read('network'),read('dhcp'),client.callRead<{dhcp_leases?:{ipaddr?:unknown}[]}>('luci-rpc','getDHCPLeases',{family:4}),client.callRead<{interface?:{interface?:string;'ipv4-address'?:{address?:unknown;mask?:unknown}[]}[]}>('network.interface','dump')])
+    const s=network.lan,sub=parseLanSubnet(s)
+    const pools=Object.values(dhcp).filter(x=>x['.type']==='dhcp'&&x.interface==='lan')
+    if(!s||!sub||pools.length!==1||!Array.isArray(leases.dhcp_leases)||!Array.isArray(interfaces.interface))throw new ApiError('unsupported','无法核对 LAN 子网、DHCP 及接口状态')
+    return {network,dhcp,leases:leases.dhcp_leases,interfaces:interfaces.interface,s,sub,pool:pools[0]!}
+  }
   return {
+    async lan(){
+      const x=await lanContext()
+      return {address:x.sub.address,prefix:x.sub.prefix,canWrite:await configPermissions(client,'network',['set'])}
+    },
+    async setLan(beforeAddress:string,beforePrefix:number,address:string,prefix:number){
+      return tx.run(async()=>{
+        const x=await lanContext(),s=x.s
+        if(x.sub.address!==beforeAddress||x.sub.prefix!==beforePrefix||typeof s.ipaddr!=='string'||s.ipaddr.includes('/')||typeof s.netmask!=='string'||!Number.isInteger(prefix)||prefix<16||prefix>30)
+          throw new ApiError('unsupported','仅支持现有标准独立 IPv4 地址及掩码')
+        const mask=toIp(2**32-2**(32-prefix))
+        const next=parseLanSubnet({'.type':'interface',proto:'static',ipaddr:address,netmask:mask})
+        if(!next)throw new ApiError('invalid','LAN 地址或子网掩码无效')
+        // A new subnet requires migrating reservations, DHCP and dependent
+        // firewall/DNS/plugin rules. This dedicated editor cannot guess them.
+        if(next.base!==x.sub.base||next.size!==x.sub.size)throw new ApiError('unsupported','跨子网迁移需原生网络配置流程')
+        if(address!==beforeAddress&&typeof location!=='undefined'&&location.hostname===beforeAddress)throw new ApiError('invalid','当前正在通过旧 LAN IP 管理，无法在新地址确认。请先使用不会改变的管理域名或其他接口')
+        if(x.pool.ignore==='1'||x.pool.dynamicdhcp==='0'||!validPool(next,Number(x.pool.start),Number(x.pool.limit),x.leases.flatMap(l=>typeof l.ipaddr==='string'?[l.ipaddr]:[])))throw new ApiError('invalid','新管理 IP 会与 DHCP 地址池或租约冲突')
+        if(Object.values(x.dhcp).some(r=>r['.type']==='host'&&r.ip===address))throw new ApiError('invalid','新地址已被静态 DHCP 保留')
+        if(x.interfaces.some(i=>i.interface!=='lan'&&i['ipv4-address']?.some(a=>a.address===address)))throw new ApiError('invalid','新地址已分配给其他接口')
+        const hints=await client.callRead<Record<string,{ipaddrs?:unknown}>>('luci-rpc','getHostHints')
+        if(!hints||typeof hints!=='object'||Array.isArray(hints)||Object.values(hints).some(h=>Array.isArray(h?.ipaddrs)&&h.ipaddrs.includes(address)))throw new ApiError('invalid','新管理地址已被设备使用或无法核对')
+        return scalarPlan('network','lan',s,{ipaddr:address,netmask:mask},'LAN 管理地址 '+address)
+      })
+    },
     async ipv6(){
       return {...v6Config(await read('network')),canWrite:await configPermissions(client,'network',['set'])}
     },
@@ -65,14 +101,15 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
     },
     async wan(){
       const all=await read('network'),s=all.wan
-      return {supported:standardWan(s)&&!!parseLanSubnet(all.lan),proto:str(s?.proto),address:str(s?.ipaddr),mask:str(s?.netmask),gateway:str(s?.gateway),canWrite:await configPermissions(client,'network',['set'])}
+      return {supported:standardWan(s)&&!!parseLanSubnet(all.lan),proto:str(s?.proto),address:str(s?.ipaddr),mask:str(s?.netmask),gateway:str(s?.gateway),pppoe:await pppoeAvailable().catch(()=>false),canWrite:await configPermissions(client,'network',['set'])}
     },
-    async setWan(before:string,proto:string,address:string,mask:string,gateway:string){
+    async setWan(before:string,proto:string,address:string,mask:string,gateway:string,username='',password=''){
       return tx.run(async()=>{
         const all=await read('network'),s=all.wan
-        if(!s||!standardWan(s)||s.proto!==before||!parseLanSubnet(all.lan)||!['dhcp','static'].includes(proto))throw new ApiError('unsupported','仅支持标准现有 DHCP/静态 WAN')
+        if(!s||!standardWan(s)||s.proto!==before||!parseLanSubnet(all.lan)||!['dhcp','static','pppoe'].includes(proto))throw new ApiError('unsupported','仅支持标准现有 DHCP/静态/PPPoE WAN')
         if(proto==='static'&&!validWanStatic(address,mask,gateway,parseLanSubnet(all.lan)))throw new ApiError('invalid','静态地址、网关无效，或与 LAN 子网冲突')
-        const values:Record<string,string>=proto==='dhcp'?{proto}:{proto,ipaddr:address,netmask:mask,gateway}
+        if(proto==='pppoe'&&(!await pppoeAvailable()||!validPppoeCredential(username)||!validPppoeCredential(password)))throw new ApiError('invalid','需要已安装 PPPoE 支持及有效的新拨号凭据')
+        const values:Record<string,string>=proto==='dhcp'?{proto}:proto==='pppoe'?{proto,username,password}:{proto,ipaddr:address,netmask:mask,gateway}
         return scalarPlan('network','wan',s,values,'WAN 协议 '+proto)
       })
     },

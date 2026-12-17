@@ -147,8 +147,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['examadv', '答题高级设置', '答题开关、重试间隔和记录存储', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
   ]),
   buildGroup(2, '网络接口', 2, 0, [
-    ['wan', '互联网 · WAN', 'WAN 状态、标准 DHCP/静态协议及 DNS', 'wan', 'available'],
-    ['lan', '局域网 · LAN', 'LAN 状态及现有子网 DHCP 地址池配置', 'lan', 'available'],
+    ['wan', '互联网 · WAN', 'WAN 状态、DHCP/静态/PPPoE 协议及 DNS', 'wan', 'available'],
+    ['lan', '局域网 · LAN', 'LAN 状态、管理地址及 DHCP 地址池', 'lan', 'available'],
     ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['dhcp', 'DHCP 服务', 'DHCP 租期及局域网自定义 DNS', 'dhcp', 'available'],
     ['ipv6', 'IPv6', '实际 IPv6 状态及现有前缀配置', 'configuration', 'available'],

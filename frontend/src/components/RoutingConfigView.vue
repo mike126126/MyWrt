@@ -7,13 +7,14 @@ import type {RoutingMode} from '@/api/routing-config'
 const props=defineProps<{mode:RoutingMode}>()
 const auth=useAuthStore()
 const v6=ref<Awaited<ReturnType<typeof api.routing.ipv6>>|null>(null),wan=ref<Awaited<ReturnType<typeof api.routing.wan>>|null>(null),routes=ref<Awaited<ReturnType<typeof api.routing.routes>>|null>(null),fw=ref<Awaited<ReturnType<typeof api.routing.firewall>>|null>(null)
+const lan=ref<Awaited<ReturnType<typeof api.routing.lan>>|null>(null),lanPrefix=ref(24),pppUser=ref(''),pppPass=ref('')
 const lp=ref(''),wp=ref(''),proto=ref(''),address=ref(''),mask=ref(''),gateway=ref(''),target=ref(''),metric=ref('100'),ack=ref(false)
 const busy=ref(false),error=ref(''),message=ref('')
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
+function clear(){lan.value=null;pppUser.value='';pppPass.value='';v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -21,6 +22,7 @@ async function refresh(){
   try{
     if(props.mode==='ipv6'){const r=await api.routing.ipv6();if(active&&auth.canManage){v6.value=r;lp.value=r.lanPrefix;wp.value=r.wanPrefix}}
     else if(props.mode==='wan'){const r=await api.routing.wan();if(active&&auth.canManage){wan.value=r;proto.value=r.proto;address.value=r.address;mask.value=r.mask;gateway.value=r.gateway}}
+    else if(props.mode==='lan'){const r=await api.routing.lan();if(active&&auth.canManage){lan.value=r;address.value=r.address;lanPrefix.value=r.prefix}}
     else if(props.mode==='route'){const r=await api.routing.routes();if(active&&auth.canManage)routes.value=r}
     else{const r=await api.routing.firewall();if(active&&auth.canManage)fw.value=r}
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
@@ -33,6 +35,7 @@ async function perform(fn:()=>Promise<unknown>,msg='临时配置已应用，请�
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
 }
+function saveWan(){const u=pppUser.value,p=pppPass.value;pppUser.value='';pppPass.value='';void perform(()=>api.routing.setWan(wan.value!.proto,proto.value,address.value,mask.value,gateway.value,u,p))}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
 onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
 </script>
@@ -52,7 +55,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
     </div>
     <template v-else>
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
-      <label v-if="v6||wan||routes||mode==='fastnat'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
+      <label v-if="v6||wan||lan||routes||mode==='fastnat'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
       <template v-if="v6">
         <p class="sub">仅调整已有静态 LAN 的 IPv6 分配长度及 DHCPv6 WAN 的请求前缀；不创建接口、不保证 ISP 分配结果。</p>
         <label>LAN 分配长度<select v-model="lp" :disabled="busy||!v6.lanSupported||!v6.canWrite"><option value="">请选择</option><option v-for="n in ['0','48','56','60','64']" :key="n" :value="n">{{ n }}</option></select></label>
@@ -61,15 +64,22 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <button class="primary" :disabled="busy||!ack||!wp||!v6.wanSupported||!v6.canWrite" @click="perform(()=>api.routing.setPrefix('wan6',wp))">临时应用 WAN6 前缀</button>
       </template>
       <template v-if="wan">
-        <p class="sub">仅支持标准 DHCP / 静态 IPv4 WAN；不改物理设备、拨号凭据或非标准接口。切回 DHCP 时原静态字段保留但通常不生效，请核对原生配置。</p>
-        <label>协议<select v-model="proto" :disabled="busy||!wan.supported||!wan.canWrite"><option value="dhcp">DHCP</option><option value="static">静态 IPv4</option></select></label>
+        <p class="sub">支持标准 DHCP、静态 IPv4 及已安装 PPPoE 的 WAN；不改变物理设备。切换协议保留原其他字段，旧凭据不回显。</p>
+        <label>协议<select v-model="proto" :disabled="busy||!wan.supported||!wan.canWrite"><option value="dhcp">DHCP</option><option value="static">静态 IPv4</option><option v-if="wan.pppoe||wan.proto==='pppoe'" value="pppoe">PPPoE</option></select></label>
         <template v-if="proto==='static'">
           <label>IPv4 地址<input v-model="address"></label>
           <label>子网掩码<input v-model="mask"></label>
           <label>上游网关<input v-model="gateway"></label>
         </template>
-        <button class="primary" :disabled="busy||!ack||!wan.supported||!wan.canWrite" @click="perform(()=>api.routing.setWan(wan!.proto,proto,address,mask,gateway))">临时应用 WAN 协议</button>
+        <template v-if="proto==='pppoe'"><label>拨号账号<input v-model="pppUser" autocomplete="off"></label><label>新拨号密码<input v-model="pppPass" type="password" autocomplete="new-password"></label></template>
+        <button class="primary" :disabled="busy||!ack||!wan.supported||!wan.canWrite||(proto==='pppoe'&&(!wan.pppoe||!pppUser||!pppPass))" @click="saveWan">临时应用 WAN 协议</button>
         <p v-if="!wan.supported" class="sub">当前 WAN 不符合专用编辑条件，使用原生管理页面。</p>
+      </template>
+      <template v-if="lan">
+        <p class="sub">仅允许在原子网内修改管理 IP，避开 DHCP 地址池、静态保留及已知设备。必须从不会随本次操作改变的管理入口确认；若失联等待原生回滚。跨子网迁移使用原生页面。</p>
+        <label>管理 IPv4<input v-model="address"></label>
+        <p>当前前缀 /{{ lan.prefix }}</p>
+        <button class="primary" :disabled="busy||!ack||!lan.canWrite||address===lan.address" @click="perform(()=>api.routing.setLan(lan!.address,lan!.prefix,address,lanPrefix))">临时应用管理地址</button>
       </template>
       <template v-if="routes">
         <p class="sub">仅新增经 LAN 内其他网关转发的 IPv4 静态路由，不允许默认路由、覆盖当前 LAN 或修改其他工具创建的路由。</p>
