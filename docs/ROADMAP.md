@@ -93,3 +93,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - Tailscale 标准本机设置支持 UDP 端口、nftables/iptables、日志开关编辑及独立服务重启。依据 OpenWrt init 实现，保存配置不等于生效，须用户从备用管理连接明确触发服务重启；不改变账号认证、路由广告及出口节点。
 
 - 固件维护新增受信任 HTTPS、128 MiB 上限、发布方 SHA256 输入、原生 CGI 上传、服务器独立摘要与 system.validate_firmware_image/sysupgrade --test 双重核验；明确 FLASH 后再次验证、禁止 --force。恢复出厂仅原生检测 rootfs_data/overlay 且具备 ACL 后开放，输入 RESET 确认。均不可自动回滚，不在实际路由器执行验收，必须专项验证。
+
+- FWX 实际数据专用页：应用分类累计识别时长（剔除上游无数据零值占位，不称流量字节）、当前/近七日应用记录分页、按有效租约设备读取上下线原生事件、分类与自定义应用概览、本地特征库状态；不读取在线授权令牌、不自动联网，完整特征编辑与在线更新保留原生流程。

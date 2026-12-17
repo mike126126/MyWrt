@@ -118,7 +118,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(0, '流量与会话', 13, 0, [
     ['traffic', '流量统计', '接口累计流量与本次连接实时采样', 'traffic', 'available'],
     ['ranking', '终端排行', 'nlbwmon 当前记账周期按设备汇总', 'accounting', 'available'],
-    ['category', '应用分类统计', '视频、游戏、办公等流量占比', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.5'],
+    ['category', '应用分类统计', '实际分类识别时长（非流量字节）', 'configuration', 'available'],
     ['sessions', '全局会话数', '内核连接跟踪总数与容量', 'connections', 'available'],
     ['peruser', '用户会话', '累计连接及当前 IPv4 连接快照', 'accounting', 'available'],
     ['panel', '仪表盘设置', '调整概览卡片的显示与隐藏', 'panel', 'available'],
@@ -134,8 +134,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(1, '终端与记录', 8, 1, [
     ['bind', '静态 IP 分配', '保留现有有效租约（需权限与确认）', 'reservation', 'available'],
-    ['history', '上下线记录', '按终端查看接入与离线时间', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
-    ['visits', '应用记录', '实时活动与历史访问', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
+    ['history', '上下线记录', '按设备读取原生历史事件', 'configuration', 'available'],
+    ['visits', '应用记录', '当前活动与最近七日历史', 'configuration', 'available'],
     ['record', '上网记录设置', '原生 FWX 记录开关', 'configuration', 'available'],
     ['recordwhite', '记录白名单', 'FWX 记录白名单增删', 'configuration', 'available'],
   ]),
@@ -179,9 +179,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['feeds', '软件源管理', '查看软件源与更新索引', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
   ]),
   buildGroup(3, '应用识别与特征库', 10, 2, [
-    ['feature', '在线特征库', '检查与更新应用识别规则', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
-    ['custom', '自定义特征', '维护本地应用和分类', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
-    ['classes', '应用分类', '按类别浏览识别范围', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.5'],
+    ['feature', '在线特征库', '当前特征库状态及兼容更新', 'configuration', 'available'],
+    ['custom', '自定义特征', '已配置的应用与特征数量', 'configuration', 'available'],
+    ['classes', '应用分类', '原生分类列表', 'configuration', 'available'],
   ]),
   buildGroup(4, '路由器管理', 4, 0, [
     ['info', '设备信息', '固件、资源与运行时间', 'info', 'available'],

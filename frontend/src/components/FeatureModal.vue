@@ -14,6 +14,7 @@ import WirelessConfigView from './WirelessConfigView.vue'
 import AdvancedStatusView from './AdvancedStatusView.vue'
 import FwxControlView from './FwxControlView.vue'
 import FwxRulesView from './FwxRulesView.vue'
+import FwxRecordsView from './FwxRecordsView.vue'
 import RoutingConfigView from './RoutingConfigView.vue'
 import MaintenanceView from './MaintenanceView.vue'
 import FirmwareView from './FirmwareView.vue'
@@ -303,6 +304,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <NetworkConfigView v-if="blackControl==='wan'" mode="black" />
           <FwxControlView v-else mode="black" />
         </template>
+        <FwxRecordsView v-else-if="activeFeature.id === 'category' || activeFeature.id === 'history' || activeFeature.id === 'visits' || activeFeature.id === 'classes' || activeFeature.id === 'custom' || activeFeature.id === 'feature'" :key="activeFeature.id" :mode="activeFeature.id" />
         <FwxRulesView v-else-if="activeFeature.id === 'appfilter'" />
         <FwxControlView v-else-if="activeFeature.id === 'macwhite' || activeFeature.id === 'appwhite' || activeFeature.id === 'recordwhite' || activeFeature.id === 'macsettings' || activeFeature.id === 'appadv' || activeFeature.id === 'record'" :key="activeFeature.id" :mode="activeFeature.id" />
         <NetworkConfigView v-else-if="activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />

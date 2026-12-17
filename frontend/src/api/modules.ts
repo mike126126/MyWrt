@@ -18,6 +18,7 @@ import {createMaintenanceApi} from './maintenance'
 import {createTailnetApi} from './tailnet'
 import {createRestoreApi} from './restore'
 import {createFirmwareApi} from './firmware'
+import {createFwxRecordsApi} from './fwx-records'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -531,6 +532,7 @@ export function createApiModules(client: ApiClient) {
     advancedStatus: createAdvancedStatusApi(client),
     fwx: createFwxApi(client,transaction),
     fwxNative: createFwxNativeApi(client,transaction),
+    fwxRecords: createFwxRecordsApi(client),
     files: createFilesApi(client),
     harbor: createHarborMutationApi(client,transaction),
     routing: createRoutingApi(client,transaction),
