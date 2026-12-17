@@ -58,3 +58,5 @@ OpenWrt / ImmortalWrt / FanchmWrt
 原生 rpcd 回滚会恢复原始配置及发起会话的 delta 文件。MyWrt 只清理与本次操作完全匹配的残留 delta；不自动重试 apply，不清理其他配置。确认前检查 delta 已清空、目标配置段与预期一致；确认倒计时从发起请求之前计算。超时或结果不明必须等待原生回滚窗口结束并重新读取，不能宣称确定恢复。
 
 配置事务的主机集成测试额外构建固定版本 ubus/rpcd，仅重定位测试编译的文件系统默认路径，使用私有 Unix socket 和测试专用会话 ACL。测试从原生服务读取真实 delta、检查实际 fixture 文件变化及独立回滚定时器，不修改宿主配置；测试通过前不发布该写入功能。
+
+配置事务现由一个共享 UCI transaction 实例串行管理，静态 IP、标准 LAN→WAN MAC 转发规则（含 UTC 每日时段）、DHCP WAN IPv4 DNS、LAN DHCP 租期、系统主机名使用同一临时应用、精确 delta、确认和回滚机制。仅配置层验证；实际 firewall4/dnsmasq/netifd 生效、代理绕行、其他管理会话并发仍需专项验收，不把规则存在视为全面禁网。禁止在真机验收前发布为稳定功能。

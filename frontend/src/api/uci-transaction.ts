@@ -1,0 +1,151 @@
+import type { ApiClient } from './client'
+import { ApiError } from './errors'
+import type { SessionInfo } from '@/types/models'
+
+export type UciSection = Record<string, unknown>
+export type UciDelta = unknown[]
+export interface UciPlan {
+  config: 'dhcp' | 'firewall' | 'network' | 'system'
+  method: 'add' | 'delete' | 'set'
+  args: Record<string, unknown>
+  label: string
+  matches: (raw: unknown) => boolean
+  verify: (sections: Record<string, UciSection>) => boolean
+}
+export interface PendingConfig { label: string; deadline: number; recoverAfter: number }
+type Active = { plan: UciPlan; sid: SessionInfo; status: PendingConfig; confirmedApply: boolean }
+const TIMEOUT = 90
+export function uciValues(raw: unknown): Record<string, UciSection> {
+  const v = (raw as { values?: unknown } | null)?.values
+  if (!v || typeof v !== 'object' || Array.isArray(v) ||
+      Object.values(v).some(s => !s || typeof s !== 'object' || Array.isArray(s)))
+    throw new ApiError('invalid', '无法核对原生 UCI 配置')
+  return v as Record<string, UciSection>
+}
+export function uciChanges(raw: unknown): Record<string, UciDelta[]> {
+  const changes = (raw as { changes?: unknown } | null)?.changes
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) ||
+      Object.values(changes).some(v => !Array.isArray(v) || v.some(d => !Array.isArray(d))))
+    throw new ApiError('invalid', '无法核对暂存配置')
+  return changes as Record<string, UciDelta[]>
+}
+export function noChanges(raw: unknown): boolean {
+  return Object.values(uciChanges(raw)).every(d => d.length === 0)
+}
+export function exactDeltas(raw: unknown, config: string, expected: UciDelta[]): boolean {
+  const all = uciChanges(raw)
+  if (Object.entries(all).some(([k, v]) => k !== config && v.length)) return false
+  const ds = all[config] ?? []
+  // Preserve order within an option's list, while allowing independent scalar
+  // options to appear in a different order in the native delta.
+  const groups = (items: UciDelta[]) => {
+    const out = new Map<string, string[]>()
+    for (const d of items) {
+      const key = JSON.stringify([d[1], d.length >= 4 || (d[0] === 'remove' && d.length === 3) ? d[2] : null])
+      const list = out.get(key) ?? []
+      list.push(JSON.stringify(d))
+      out.set(key, list)
+    }
+    return JSON.stringify([...out.entries()].sort(([a], [b]) => a.localeCompare(b)))
+  }
+  return ds.length === expected.length && groups(ds) === groups(expected)
+}
+export async function configPermissions(client: ApiClient, config: string, methods: string[]): Promise<boolean> {
+  const results = await Promise.all([
+    client.checkAccess('uci', config, 'write'),
+    ...[...new Set(['get','changes','apply','confirm','rollback','revert',...methods])].map(m => client.checkAccess('ubus','uci',m)),
+  ])
+  return results.every(Boolean)
+}
+export function createUciTransaction(client: ApiClient) {
+  let active: Active | null = null
+  let busy = false
+  function session(): SessionInfo {
+    const sid = client.currentSession
+    if (!sid || !client.isAuthenticated || client.mode !== 'router') throw new ApiError('auth', '需要真实路由器登录')
+    return sid
+  }
+  function same(sid: SessionInfo): void {
+    if (client.currentSession !== sid) throw new ApiError('auth', '会话已改变')
+  }
+  function currentPending(): PendingConfig | null {
+    return active && active.sid === client.currentSession ? { ...active.status } : null
+  }
+  async function discard(a: Active): Promise<void> {
+    const raw = await client.callRead('uci','changes')
+    same(a.sid)
+    if (noChanges(raw)) return
+    if (!a.plan.matches(raw)) throw new ApiError('invalid','发现其他暂存变化，未清理')
+    await client.callWrite('uci','revert',{config:a.plan.config})
+  }
+  async function run(build: () => Promise<UciPlan>): Promise<PendingConfig> {
+    const sid = session()
+    if (active && active.sid !== sid && Date.now() >= active.status.recoverAfter) active = null
+    if (busy || active) throw new ApiError('invalid','已有配置事务，请先确认或等待回滚并清理')
+    busy = true
+    let plan: UciPlan | null = null
+    let writeAttempted = false
+    let applyAttempted = false
+    try {
+      if (!noChanges(await client.callRead('uci','changes'))) throw new ApiError('invalid','存在未提交配置，请先处理')
+      plan = await build()
+      same(sid)
+      if (!await configPermissions(client,plan.config,[plan.method])) throw new ApiError('permission','缺少原生配置权限')
+      if (!noChanges(await client.callRead('uci','changes'))) throw new ApiError('invalid','存在未提交配置，请先处理')
+      same(sid)
+      writeAttempted = true
+      await client.callWrite('uci',plan.method,{...plan.args,config:plan.config})
+      same(sid)
+      if (!plan.matches(await client.callRead('uci','changes'))) throw new ApiError('invalid','暂存变化与预期不一致，禁止应用')
+      same(sid)
+      const now = Date.now()
+      active = { plan, sid, status: { label: plan.label, deadline: now + TIMEOUT * 1000, recoverAfter: now + (TIMEOUT+25)*1000 }, confirmedApply:false }
+      applyAttempted = true
+      await client.callWrite('uci','apply',{rollback:true,timeout:TIMEOUT},{timeout:20_000})
+      same(sid)
+      if (!noChanges(await client.callRead('uci','changes')) ||
+          !plan.verify(uciValues(await client.callRead('uci','get',{config:plan.config}))))
+        throw new ApiError('invalid','应用结果与预期不一致，禁止确认')
+      same(sid)
+      active.confirmedApply = true
+      return { ...active.status }
+    } catch (e) {
+      if (writeAttempted && !applyAttempted && plan && client.currentSession === sid) {
+        try {
+          const raw = await client.callRead('uci','changes')
+          if (plan.matches(raw) && client.currentSession === sid) await client.callWrite('uci','revert',{config:plan.config})
+        } catch { /* fail closed: residual changes block future operations */ }
+      }
+      if (applyAttempted && active) active.status.deadline = Date.now()
+      throw e
+    } finally { busy = false }
+  }
+  async function finish(keep:boolean):Promise<void> {
+    const sid = session()
+    const a = active
+    if (busy || !a || a.sid !== sid || Date.now() >= a.status.deadline) throw new ApiError('invalid','确认窗口已结束或会话不匹配')
+    busy = true
+    try {
+      if (keep) {
+        if (!a.confirmedApply || !noChanges(await client.callRead('uci','changes')) ||
+          !a.plan.verify(uciValues(await client.callRead('uci','get',{config:a.plan.config}))))
+          throw new ApiError('invalid','配置状态不一致，禁止确认')
+        same(sid)
+        if (Date.now() >= a.status.deadline) throw new ApiError('invalid','确认窗口已结束')
+      }
+      await client.callWrite('uci',keep?'confirm':'rollback',{}, {timeout:20_000})
+      same(sid)
+      if (!keep) await discard(a)
+      active = null
+    } catch(e) { a.status.deadline = Date.now(); throw e }
+    finally { busy = false }
+  }
+  async function cleanup():Promise<void> {
+    const sid=session(), a=active
+    if (busy || !a || a.sid!==sid || Date.now()<a.status.recoverAfter) throw new ApiError('invalid','请等待原生回滚窗口结束')
+    busy=true
+    try { await discard(a); active=null } finally {busy=false}
+  }
+  return {run,finish,cleanup,currentPending}
+}
+export type UciTransaction = ReturnType<typeof createUciTransaction>

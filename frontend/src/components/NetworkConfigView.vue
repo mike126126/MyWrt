@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { computed,onMounted,onBeforeUnmount,ref } from 'vue'
+import { api } from '@/api'
+import { useAuthStore } from '@/stores/auth'
+import { ApiError,describeError } from '@/api/errors'
+import type { ConfigMode } from '@/api/network-config'
+const props=defineProps<{mode:ConfigMode;deviceMac?:string}>()
+const auth=useAuthStore()
+const rules=ref<Awaited<ReturnType<typeof api.configuration.restrictions>>|null>(null)
+const setting=ref<Awaited<ReturnType<typeof api.configuration.setting>>|null>(null)
+const pending=ref(api.transaction.currentPending())
+const busy=ref(false),error=ref(''),message=ref(''),input=ref(''),mac=ref(''),start=ref(''),stop=ref('')
+const now=ref(Date.now())
+const isRule=computed(()=>props.mode==='black'||props.mode==='mac')
+const selectedRules=computed(()=>rules.value?.rules.filter(r=>r.scheduled===(props.mode==='mac')&&(!props.deviceMac||r.mac===props.deviceMac))??[])
+const candidates=computed(()=>rules.value?.candidates.filter(c=>(!props.deviceMac||c.mac===props.deviceMac)&&!selectedRules.value.some(r=>r.mac===c.mac))??[])
+const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
+let timer:ReturnType<typeof setInterval>|undefined
+let active=true
+async function refresh(){
+  if(!active||!auth.canManage||auth.isMockMode||busy.value)return
+  busy.value=true;error.value=''
+  try{
+    if(isRule.value){const r=await api.configuration.restrictions();if(active&&auth.canManage){rules.value=r;mac.value=candidates.value[0]?.mac??''}}
+    else {const r=await api.configuration.setting(props.mode as 'wan'|'dhcp'|'hostname');if(active&&auth.canManage){setting.value=r;input.value=r.value}}
+    if(active)pending.value=api.transaction.currentPending()
+  }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
+  finally{if(active)busy.value=false}
+}
+async function execute(fn:()=>Promise<unknown>,status:string){
+  if(busy.value||!active||!auth.canManage||auth.isMockMode)return
+  busy.value=true;error.value='';message.value=''
+  try{await fn();if(active)message.value=status}
+  catch(e){if(active)error.value=(e instanceof ApiError?e.message:describeError(e))+'。结果不明确时不要重复写入。'}
+  finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
+}
+function addRule(){void execute(()=>api.configuration.restrict(mac.value,props.mode==='mac'?start.value:'',props.mode==='mac'?stop.value:''),'临时规则已应用，核对后确认。')}
+function removeRule(r:NonNullable<typeof rules.value>['rules'][number]){void execute(()=>api.configuration.restrict(r.mac,r.start,r.stop,true),'临时移除已应用，核对后确认。')}
+function save(){void execute(()=>api.configuration.setSetting(props.mode as 'wan'|'dhcp'|'hostname',input.value.trim()),'临时配置已应用，核对后确认。')}
+onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
+onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null;setting.value=null})
+</script>
+<template>
+  <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式可配置。</p>
+  <template v-else-if="auth.canManage">
+    <p v-if="error" class="banner error" role="alert">{{error}}</p>
+    <p v-if="message" class="banner" role="status">{{message}}</p>
+    <div v-if="pending" class="entry">
+      <strong>{{pending.label}}</strong>
+      <p>临时配置 · 剩余确认约 {{seconds}} 秒。未确认时原生 rpcd 将尝试回滚，请勿断电或重启服务。</p>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <button class="primary" :disabled="busy||seconds===0" @click="execute(()=>api.transaction.finish(true),'已确认配置')">确认保留</button>
+        <button class="pill" :disabled="busy||seconds===0" @click="execute(()=>api.transaction.finish(false),'已回滚，请核对')">立即回滚</button>
+        <button v-if="seconds===0" class="pill" :disabled="busy||now<pending.recoverAfter" @click="execute(()=>api.transaction.cleanup(),'已清理暂存，请核对')">清理本次暂存</button>
+      </div>
+    </div>
+    <template v-else>
+      <button class="link" :disabled="busy" @click="refresh">{{busy?'处理中…':'重新读取'}}</button>
+      <template v-if="isRule&&rules">
+        <p class="sub">仅限制标准 LAN → WAN 转发的新连接，不阻断路由器管理、局域网或已有连接。代理、VPN、其他区域、提前放行规则或 MAC 随机化可能绕过，不能保证全面禁网。</p>
+        <p v-if="mode==='mac'" class="sub">时段为 UTC，每天重复，仅支持同一天内起止时间。</p>
+        <div v-for="r in selectedRules" :key="r.section" class="entry">
+          <div>{{r.mac}} <small v-if="r.scheduled">{{r.start}}–{{r.stop}} UTC</small></div>
+          <small>MyWrt 配置规则存在，实际生效仍需验证</small>
+          <button class="pill" :disabled="busy||!rules.canWrite||!rules.supported" @click="removeRule(r)">临时移除</button>
+        </div>
+        <p v-if="!selectedRules.length" class="sub">暂无 MyWrt 对应规则。</p>
+        <template v-if="rules.supported&&rules.canWrite">
+          <select v-model="mac" aria-label="选择限制设备" :disabled="busy">
+            <option v-for="d in candidates" :key="d.mac" :value="d.mac">{{d.name||d.mac}} · {{d.ip}}</option>
+          </select>
+          <template v-if="mode==='mac'">
+            <label>开始（UTC）<input v-model="start" type="time"></label>
+            <label>结束（UTC）<input v-model="stop" type="time"></label>
+          </template>
+          <button class="primary" :disabled="busy||!mac||(mode==='mac'&&(!start||!stop||start>=stop))" @click="addRule">临时应用 WAN 转发限制</button>
+        </template>
+        <p v-else class="sub">非标准防火墙区域或账号无写权限，仅可查看。</p>
+      </template>
+      <template v-else-if="!isRule&&setting">
+        <p v-if="mode==='wan'" class="sub">仅修改 DHCP WAN 的 IPv4 DNS；不修改 LAN、IPv6、Nikki 或其他插件 DNS。当前自动 DNS：{{setting.peerDns?'启用':'关闭'}}。</p>
+        <p v-if="mode==='dhcp'" class="sub">只修改 LAN DHCP 租期，不改变地址池、路由器 IP 或现有租约。</p>
+        <p v-if="mode==='hostname'" class="sub">只修改系统主机名，不修改时区、域名绑定或账号。</p>
+        <label>{{mode==='wan'?'IPv4 DNS（逗号分隔）':mode==='dhcp'?'DHCP 租期，如 12h':'主机名'}}
+          <input v-model="input" :disabled="busy||!setting.canWrite||!setting.supported">
+        </label>
+        <button class="primary" :disabled="busy||!setting.canWrite||!setting.supported||!input.trim()" @click="save">临时应用配置</button>
+      </template>
+    </template>
+  </template>
+</template>

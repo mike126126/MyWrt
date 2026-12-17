@@ -4,6 +4,7 @@ import AppIcon from './AppIcon.vue'
 import OnlineUpgradeView from './OnlineUpgradeView.vue'
 import RouterTelemetryView from './RouterTelemetryView.vue'
 import ReservationView from './ReservationView.vue'
+import NetworkConfigView from './NetworkConfigView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -157,8 +158,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <span>{{ ui.modal.device.sources.join(', ') || '无' }}</span>
         </div>
         <ReservationView v-if="auth.canManage && !auth.isMockMode" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
+        <NetworkConfigView v-if="auth.canManage && !auth.isMockMode" mode="black" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
-          <span>暂停上网与应用过滤暂使用原生兼容配置，专用写入流程仍待开发。</span>
+          <span>WAN 转发限制不等同于全面禁网；应用过滤仍由已安装插件负责。</span>
         </div>
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="flex-wrap: wrap; gap: 10px; margin-top: 12px">
           <a class="link" href="/cgi-bin/luci/admin/network/dhcp">静态 IP 分配</a>
@@ -249,6 +251,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <RouterTelemetryView v-else-if="activeFeature.mode === 'traffic' || activeFeature.mode === 'connections' || activeFeature.mode === 'logs'" :key="activeFeature.mode" :mode="activeFeature.mode" />
 
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
+        <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname'" :key="activeFeature.id" :mode="activeFeature.id" />
 
         <!-- System device info -->
         <template v-else-if="activeFeature.mode === 'info'">
@@ -289,8 +292,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </template>
           <p v-else class="sub">未检测到 WAN 接口。</p>
           <div class="banner" style="margin-top: 12px">
-            <span>v0.1.0-alpha.1 仅提供只读状态展示，不修改真实 WAN/DNS 配置。</span>
+            <span>WAN 协议及接口仍由原生管理；下方支持标准 DHCP WAN 的自定义 DNS。</span>
           </div>
+          <NetworkConfigView mode="wan" />
         </template>
 
         <!-- LAN readonly -->
@@ -313,8 +317,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div class="row between line"><small>当前租约数</small><span>{{ data.network?.dhcp.leaseCount ?? 0 }}</span></div>
           <div class="row between line"><small>局域网网关</small><span>{{ data.network?.dhcp.lanAddress ?? '未知' }}</span></div>
           <div class="banner" style="margin-top: 12px">
-            <span>v0.1.0-alpha.1 仅提供只读状态展示，不修改 DHCP 地址池。</span>
+            <span>地址池仍由原生管理；下方支持 LAN DHCP 租期配置。</span>
           </div>
+          <NetworkConfigView mode="dhcp" />
         </template>
 
         <!-- Wireless readonly -->

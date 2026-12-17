@@ -107,7 +107,7 @@ onBeforeUnmount(() => { active = false; if (timer) clearInterval(timer); snapsho
     <p v-if="error" class="banner error" role="alert">{{ error }}</p>
     <p v-if="message" class="banner" role="status">{{ message }}</p>
     <div v-if="pending" class="entry">
-      <div>临时配置：{{ pending.mac }} · {{ pending.ip }}</div>
+      <div>临时配置：{{ pending.label }}</div>
       <p>剩余确认时间约 {{ seconds }} 秒。关闭页面或失联时不要重复操作，等待路由器回滚。</p>
       <div class="row" style="flex-wrap: wrap; gap: 8px">
         <button class="primary" :disabled="busy || seconds === 0" @click="finish(true)">确认保留</button>

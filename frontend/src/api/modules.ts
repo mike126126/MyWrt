@@ -1,5 +1,7 @@
 import { ApiError } from './errors'
 import { createReservationApi } from './reservations'
+import { createUciTransaction } from './uci-transaction'
+import { createNetworkConfigApi } from './network-config'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -40,6 +42,7 @@ import type {
  */
 export function createApiModules(client: ApiClient) {
   let lastCpuSample: CpuSample | null = null
+  const transaction = createUciTransaction(client)
 
   async function tryCall<T>(
     object: string,
@@ -492,7 +495,9 @@ export function createApiModules(client: ApiClient) {
     system,
     network,
     devices,
-    reservations: createReservationApi(client),
+    reservations: createReservationApi(client, transaction),
+    configuration: createNetworkConfigApi(client, transaction),
+    transaction,
     applications,
     packages,
     diagnostics,

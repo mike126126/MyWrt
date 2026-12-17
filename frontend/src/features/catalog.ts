@@ -11,6 +11,7 @@ export type FeatureMode =
   | 'wireless'
   | 'installed'
   | 'panel'
+  | 'configuration'
   | 'reservation'
   | 'traffic'
   | 'connections'
@@ -120,8 +121,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['panel', '仪表盘设置', '调整概览卡片的显示与隐藏', 'panel', 'available'],
   ]),
   buildGroup(1, '家长控制', 12, 2, [
-    ['black', '上网黑名单', '暂停或恢复指定设备上网', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
-    ['mac', 'MAC 过滤规则', '按终端和时段控制上网', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
+    ['black', '上网黑名单', '标准 LAN→WAN 转发限制（非全面禁网）', 'configuration', 'available'],
+    ['mac', 'MAC 过滤规则', '每日 UTC 时段 WAN 转发限制', 'configuration', 'available'],
     ['macwhite', 'MAC 过滤白名单', '不受 MAC 过滤限制的设备', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
     ['macsettings', 'MAC 过滤设置', '总开关与默认策略', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
     ['appfilter', '应用过滤规则', '按设备、应用和时间段限制使用', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
@@ -143,10 +144,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['examadv', '答题高级设置', '答题开关、重试间隔和记录存储', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
   ]),
   buildGroup(2, '网络接口', 2, 0, [
-    ['wan', '互联网 · WAN', '上网协议与 DNS（当前只读）', 'wan', 'available'],
+    ['wan', '互联网 · WAN', 'WAN 状态及标准 DHCP WAN 自定义 DNS', 'wan', 'available'],
     ['lan', '局域网 · LAN', '路由器地址与子网掩码（当前只读）', 'lan', 'available'],
     ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['dhcp', 'DHCP 服务', '地址池、租期与网关（当前只读）', 'dhcp', 'available'],
+    ['dhcp', 'DHCP 服务', 'DHCP 状态与租期配置', 'dhcp', 'available'],
     ['ipv6', 'IPv6', '地址获取与前缀分配', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['route', '静态路由', '目标网段、网关和接口', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
@@ -181,7 +182,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(4, '路由器管理', 4, 0, [
     ['info', '设备信息', '固件、资源与运行时间', 'info', 'available'],
-    ['hostname', '系统配置', '主机名与时区', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['hostname', '系统配置', '系统主机名（时区仍由原生管理）', 'configuration', 'available'],
     ['time', '时间同步', 'NTP 服务与时间服务器', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['admin', '管理访问', 'HTTPS、SSH 和会话超时', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['services', '启动项', '查看服务状态与开机自启', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.6'],
