@@ -7,10 +7,12 @@
 					"capabilities",
 					"clients",
 					"connection_counts",
+					"host_accounting",
 					"menu_paths",
 					"packages",
 					"status",
 					"system_logs",
+					"traffic_history",
 					"version"
 				],
 				"mywrt.update": [

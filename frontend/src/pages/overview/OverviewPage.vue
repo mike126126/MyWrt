@@ -37,6 +37,7 @@ const wirelessSubtitle = computed(() => {
   <div class="grid">
     <TrafficChart
       :history="data.trafficHistory"
+      :device="data.network?.wanInterface?.device"
       :rx-bytes-per-sec="data.currentRxBytesPerSec"
       :tx-bytes-per-sec="data.currentTxBytesPerSec"
     />

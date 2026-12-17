@@ -43,11 +43,11 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式可配置。</p>
   <template v-else-if="auth.canManage">
-    <p v-if="error" class="banner error" role="alert">{{error}}</p>
-    <p v-if="message" class="banner" role="status">{{message}}</p>
+    <p v-if="error" class="banner error" role="alert">{{ error }}</p>
+    <p v-if="message" class="banner" role="status">{{ message }}</p>
     <div v-if="pending" class="entry">
-      <strong>{{pending.label}}</strong>
-      <p>临时配置 · 剩余确认约 {{seconds}} 秒。未确认时原生 rpcd 将尝试回滚，请勿断电或重启服务。</p>
+      <strong>{{ pending.label }}</strong>
+      <p>临时配置 · 剩余确认约 {{ seconds }} 秒。未确认时原生 rpcd 将尝试回滚，请勿断电或重启服务。</p>
       <div class="row" style="flex-wrap:wrap;gap:8px">
         <button class="primary" :disabled="busy||seconds===0" @click="execute(()=>api.transaction.finish(true),'已确认配置')">确认保留</button>
         <button class="pill" :disabled="busy||seconds===0" @click="execute(()=>api.transaction.finish(false),'已回滚，请核对')">立即回滚</button>
@@ -55,19 +55,19 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
       </div>
     </div>
     <template v-else>
-      <button class="link" :disabled="busy" @click="refresh">{{busy?'处理中…':'重新读取'}}</button>
+      <button class="link" :disabled="busy" @click="refresh">{{ busy?'处理中…':'重新读取' }}</button>
       <template v-if="isRule&&rules">
         <p class="sub">仅限制标准 LAN → WAN 转发的新连接，不阻断路由器管理、局域网或已有连接。代理、VPN、其他区域、提前放行规则或 MAC 随机化可能绕过，不能保证全面禁网。</p>
         <p v-if="mode==='mac'" class="sub">时段为 UTC，每天重复，仅支持同一天内起止时间。</p>
         <div v-for="r in selectedRules" :key="r.section" class="entry">
-          <div>{{r.mac}} <small v-if="r.scheduled">{{r.start}}–{{r.stop}} UTC</small></div>
+          <div>{{ r.mac }} <small v-if="r.scheduled">{{ r.start }}–{{ r.stop }} UTC</small></div>
           <small>MyWrt 配置规则存在，实际生效仍需验证</small>
           <button class="pill" :disabled="busy||!rules.canWrite||!rules.supported" @click="removeRule(r)">临时移除</button>
         </div>
         <p v-if="!selectedRules.length" class="sub">暂无 MyWrt 对应规则。</p>
         <template v-if="rules.supported&&rules.canWrite">
           <select v-model="mac" aria-label="选择限制设备" :disabled="busy">
-            <option v-for="d in candidates" :key="d.mac" :value="d.mac">{{d.name||d.mac}} · {{d.ip}}</option>
+            <option v-for="d in candidates" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option>
           </select>
           <template v-if="mode==='mac'">
             <label>开始（UTC）<input v-model="start" type="time"></label>
@@ -78,10 +78,10 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
         <p v-else class="sub">非标准防火墙区域或账号无写权限，仅可查看。</p>
       </template>
       <template v-else-if="!isRule&&setting">
-        <p v-if="mode==='wan'" class="sub">仅修改 DHCP WAN 的 IPv4 DNS；不修改 LAN、IPv6、Nikki 或其他插件 DNS。当前自动 DNS：{{setting.peerDns?'启用':'关闭'}}。</p>
+        <p v-if="mode==='wan'" class="sub">仅修改 DHCP WAN 的 IPv4 DNS；不修改 LAN、IPv6、Nikki 或其他插件 DNS。当前自动 DNS：{{ setting.peerDns?'启用':'关闭' }}。</p>
         <p v-if="mode==='dhcp'" class="sub">只修改 LAN DHCP 租期，不改变地址池、路由器 IP 或现有租约。</p>
         <p v-if="mode==='hostname'" class="sub">只修改系统主机名，不修改时区、域名绑定或账号。</p>
-        <label>{{mode==='wan'?'IPv4 DNS（逗号分隔）':mode==='dhcp'?'DHCP 租期，如 12h':'主机名'}}
+        <label>{{ mode==='wan'?'IPv4 DNS（逗号分隔）':mode==='dhcp'?'DHCP 租期，如 12h':'主机名' }}
           <input v-model="input" :disabled="busy||!setting.canWrite||!setting.supported">
         </label>
         <button class="primary" :disabled="busy||!setting.canWrite||!setting.supported||!input.trim()" @click="save">临时应用配置</button>

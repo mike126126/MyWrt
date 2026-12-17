@@ -60,3 +60,5 @@ OpenWrt / ImmortalWrt / FanchmWrt
 配置事务的主机集成测试额外构建固定版本 ubus/rpcd，仅重定位测试编译的文件系统默认路径，使用私有 Unix socket 和测试专用会话 ACL。测试从原生服务读取真实 delta、检查实际 fixture 文件变化及独立回滚定时器，不修改宿主配置；测试通过前不发布该写入功能。
 
 配置事务现由一个共享 UCI transaction 实例串行管理，静态 IP、标准 LAN→WAN MAC 转发规则（含 UTC 每日时段）、DHCP WAN IPv4 DNS、LAN DHCP 租期、系统主机名使用同一临时应用、精确 delta、确认和回滚机制。仅配置层验证；实际 firewall4/dnsmasq/netifd 生效、代理绕行、其他管理会话并发仍需专项验收，不把规则存在视为全面禁网。禁止在真机验收前发布为稳定功能。
+
+P2 数据来源：仅按需查询已安装 vnStat 的小时/日记录和 nlbwmon 当前记账周期数据，固定命令、8 秒/256 KiB 输出限制；不启动服务或自动安装软件，不将缺失时间桶视为零或声称完整历史。Harbor 使用现有原生 file ACL、受限目录和逐级 lstat，只读文本预览；配置目录只列文件名。原生 cgi-backup POST 使用内存 SID、备份读取 ACL、32 MiB 流式上限及 gzip 检查，浏览器下载不缓存；恢复仍走 LuCI 原生确认。所有数据按需读取，断开后清理视图。

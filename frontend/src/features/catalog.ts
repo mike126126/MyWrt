@@ -11,6 +11,8 @@ export type FeatureMode =
   | 'wireless'
   | 'installed'
   | 'panel'
+  | 'accounting'
+  | 'files'
   | 'configuration'
   | 'reservation'
   | 'traffic'
@@ -114,10 +116,10 @@ function buildGroup(
 export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(0, '流量与会话', 13, 0, [
     ['traffic', '流量统计', '接口累计流量与本次连接实时采样', 'traffic', 'available'],
-    ['ranking', '终端排行', '按设备查看流量占用', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
+    ['ranking', '终端排行', 'nlbwmon 当前记账周期按设备汇总', 'accounting', 'available'],
     ['category', '应用分类统计', '视频、游戏、办公等流量占比', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.5'],
     ['sessions', '全局会话数', '内核连接跟踪总数与容量', 'connections', 'available'],
-    ['peruser', '用户会话', '活跃连接、历史会话与终端详情', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.2'],
+    ['peruser', '用户会话', 'nlbwmon 记账周期累计连接（非活跃会话）', 'accounting', 'available'],
     ['panel', '仪表盘设置', '调整概览卡片的显示与隐藏', 'panel', 'available'],
   ]),
   buildGroup(1, '家长控制', 12, 2, [
@@ -189,10 +191,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['tasks', '计划任务', '按指定时间执行维护任务', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
   ]),
   buildGroup(4, '文件与维护', 7, 1, [
-    ['harbor', '文件管理', 'Harbor File · 浏览目录与预览文件', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['harbor', '文件管理', 'Harbor File · 受限只读目录与文本预览', 'files', 'available'],
     ['disk', '存储与挂载', '查看分区使用情况', 'disk', 'available'],
     ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
-    ['backup', '备份与恢复', '备份与恢复路由器配置', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['backup', '备份与恢复', '原生配置备份下载与兼容恢复', 'files', 'available'],
     ['firmware', '固件升级', '检查并刷写 OpenWrt 固件（独立于 MyWrt 升级）', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['restart', '重启路由器', '安全确认后重新启动系统', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['reset', '恢复出厂设置', '高风险操作，需经专门确认流程', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],

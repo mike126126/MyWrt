@@ -1,16 +1,60 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { formatSpeedMBps } from '@/utils/format'
+import { formatSpeedMBps, formatBytes } from '@/utils/format'
+import { api } from '@/api'
+import { useAuthStore } from '@/stores/auth'
+import { describeError } from '@/api/errors'
+import { accountingReason, type TrafficHistory } from '@/api/accounting'
 import type { TrafficPoint } from '@/types/models'
 
 const props = defineProps<{
   history: TrafficPoint[]
+  device?: string
   rxBytesPerSec: number | null
   txBytesPerSec: number | null
 }>()
 
 const period = ref<0 | 1 | 2>(0)
+const auth = useAuthStore()
+const recorded = ref<TrafficHistory | null>(null)
+const recordError = ref('')
+const recordLoading = ref(false)
+let controller: AbortController | null = null
+async function loadRecorded() {
+  controller?.abort()
+  recorded.value = null
+  recordError.value = ''
+  recordLoading.value = false
+  if (!period.value || !auth.canManage || auth.isMockMode || !props.device) return
+  const ctrl = new AbortController()
+  controller = ctrl
+  recordLoading.value = true
+  try {
+    const res = await api.accounting.history(props.device, period.value === 1 ? 'hour' : 'day', ctrl.signal)
+    if (!ctrl.signal.aborted && auth.canManage) recorded.value = res
+  } catch (e) { if (!ctrl.signal.aborted) recordError.value = describeError(e) }
+  finally { if (!ctrl.signal.aborted) recordLoading.value = false }
+}
+watch([period, () => props.device, () => auth.canManage], () => { void loadRecorded() })
+onBeforeUnmount(() => { controller?.abort(); recorded.value = null })
+const historicalPoints = computed(() => recorded.value?.points ?? [])
+const historicalMax = computed(() => Math.max(1, ...historicalPoints.value.flatMap(p => [p.rx,p.tx])))
+const historicalSlots = computed(() => period.value === 1 ? 24 : 7)
+const historicalWidth = computed(() => 600 / historicalSlots.value)
+const historicalBars = computed(() => {
+  const points = historicalPoints.value
+  const last = points.at(-1)?.timestamp ?? 0
+  const interval = period.value === 1 ? 3600000 : 86400000
+  return points.map(p => ({ ...p, slot: historicalSlots.value - 1 - Math.round((last - p.timestamp)/interval) }))
+    .filter(p => p.slot >= 0 && p.slot < historicalSlots.value)
+})
+const recordedStatus = computed(() => recordLoading.value ? '正在读取历史计量…' :
+  recordError.value || (!auth.canManage ? '离线或尚未验证身份' : !props.device ? '尚未识别 WAN 接口' :
+    auth.isMockMode ? '历史计量仅在真实路由器模式提供' : !recorded.value?.available ?
+    accountingReason(recorded.value?.reason ?? '') :
+    `vnStat · ${historicalPoints.value.length}/${historicalSlots.value} 个记录桶，当前桶可能未结束；仅累计已记录数据`))
+
 const hoverTip = ref<{ visible: boolean; leftPct: number; text: string }>({
   visible: false,
   leftPct: 50,
@@ -25,12 +69,12 @@ const AXIS_LABELS = [
 ] as const
 
 const rxDisplay = computed(() => {
-  if (period.value !== 0) return { value: '--', unit: 'GB' }
+  if (period.value !== 0) return { value: recorded.value?.available ? formatBytes(historicalPoints.value.reduce((n,p)=>n+p.rx,0)) : '--', unit: '' }
   return formatSpeedMBps(props.rxBytesPerSec)
 })
 
 const txDisplay = computed(() => {
-  if (period.value !== 0) return { value: '--', unit: 'GB' }
+  if (period.value !== 0) return { value: recorded.value?.available ? formatBytes(historicalPoints.value.reduce((n,p)=>n+p.tx,0)) : '--', unit: '' }
   return formatSpeedMBps(props.txBytesPerSec)
 })
 
@@ -156,6 +200,13 @@ function onPointerLeave(): void {
       <path v-if="period === 0 && history.length > 0" :d="rxPath" fill="none" stroke="white" stroke-width="2.6" vector-effect="non-scaling-stroke" />
       <path v-if="period === 0 && history.length > 0" :d="`${txPath} V130 H0 Z`" fill="url(#mywrt-tx-grad)" />
       <path v-if="period === 0 && history.length > 0" :d="txPath" fill="none" stroke="#65f7ea" stroke-width="2.6" vector-effect="non-scaling-stroke" />
+      <g v-if="period !== 0">
+        <g v-for="p in historicalBars" :key="p.timestamp">
+          <title>{{ new Date(p.timestamp).toLocaleString() }} · ↓ {{ formatBytes(p.rx) }} · ↑ {{ formatBytes(p.tx) }}</title>
+          <rect :x="p.slot*historicalWidth+2" :y="120-p.rx/historicalMax*102" :width="historicalWidth*.39" :height="p.rx/historicalMax*102" fill="white" rx="1"/>
+          <rect :x="p.slot*historicalWidth+historicalWidth*.48" :y="120-p.tx/historicalMax*102" :width="historicalWidth*.39" :height="p.tx/historicalMax*102" fill="#65f7ea" rx="1"/>
+        </g>
+      </g>
     </svg>
 
     <div v-if="hoverTip.visible" id="tip" :style="{ left: hoverTip.leftPct + '%' }">
@@ -163,11 +214,16 @@ function onPointerLeave(): void {
     </div>
 
     <div v-if="period !== 0" class="sub" style="margin: 4px 0 6px; font-size: 12px">
-      历史累计流量统计将在 v0.1.0-alpha.2 接入持久化采样后启用
+      {{ recordedStatus }}
+      <button v-if="auth.canManage && !auth.isMockMode && device" class="link" style="color:white" :disabled="recordLoading" @click="loadRecorded">刷新</button>
     </div>
 
-    <div class="row between axis">
+    <div v-if="period === 0" class="row between axis">
       <span v-for="t in AXIS_LABELS[period]" :key="t">{{ t }}</span>
+    </div>
+    <div v-else-if="historicalPoints.length" class="row between axis">
+      <span>{{ new Date(historicalPoints[0]!.timestamp).toLocaleString() }}</span>
+      <span>{{ new Date(historicalPoints.at(-1)!.timestamp).toLocaleString() }}</span>
     </div>
   </article>
 </template>

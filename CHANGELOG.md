@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add optional vnStat hourly/daily history, nlbwmon per-host accounting, restricted native-ACL Harbor file browser and native CGI backup download. Missing accounting providers are explicit; configuration restore remains a native compatibility workflow.
 - Share the native UCI transaction across static reservations and dedicated LAN→WAN forwarding restrictions (including UTC schedule), DHCP WAN DNS, DHCP lease duration and hostname views; no broad firewall or network write API.
 - Add a pinned native ubus/rpcd fixture integration test for DHCP delta, ACL, timeout rollback, confirmation and rollback cleanup.
 - Add a dedicated static DHCP reservation view with exact native UCI delta validation, explicit temporary apply/confirm/rollback, existing ACL enforcement, and no overwrite of third-party reservations. Hardware and native rpcd write-path validation remain pending.

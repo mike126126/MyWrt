@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import OnlineUpgradeView from './OnlineUpgradeView.vue'
 import RouterTelemetryView from './RouterTelemetryView.vue'
 import ReservationView from './ReservationView.vue'
 import NetworkConfigView from './NetworkConfigView.vue'
+import HostAccountingView from './HostAccountingView.vue'
+import RouterFilesView from './RouterFilesView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -20,6 +22,8 @@ const data = useRouterDataStore()
 const auth = useAuthStore()
 
 const pkgSearch = ref('')
+const deviceControl = ref<'reservation'|'black'>('reservation')
+watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation' })
 const appVersion = __APP_VERSION__
 const gitRevision = __GIT_REVISION__
 
@@ -157,8 +161,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <small>识别来源</small>
           <span>{{ ui.modal.device.sources.join(', ') || '无' }}</span>
         </div>
-        <ReservationView v-if="auth.canManage && !auth.isMockMode" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
-        <NetworkConfigView v-if="auth.canManage && !auth.isMockMode" mode="black" :device-mac="ui.modal.device.mac" />
+        <div v-if="auth.canManage && !auth.isMockMode" class="row" style="gap:8px;flex-wrap:wrap">
+          <button :class="['pill',{on:deviceControl==='reservation'}]" @click="deviceControl='reservation'">固定 IP</button>
+          <button :class="['pill',{on:deviceControl==='black'}]" @click="deviceControl='black'">WAN 转发限制</button>
+        </div>
+        <ReservationView v-if="auth.canManage && !auth.isMockMode && deviceControl==='reservation'" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
+        <NetworkConfigView v-else-if="auth.canManage && !auth.isMockMode" mode="black" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
           <span>WAN 转发限制不等同于全面禁网；应用过滤仍由已安装插件负责。</span>
         </div>
@@ -250,6 +258,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 
         <RouterTelemetryView v-else-if="activeFeature.mode === 'traffic' || activeFeature.mode === 'connections' || activeFeature.mode === 'logs'" :key="activeFeature.mode" :mode="activeFeature.mode" />
 
+        <HostAccountingView v-else-if="activeFeature.id === 'ranking' || activeFeature.id === 'peruser'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <RouterFilesView v-else-if="activeFeature.id === 'harbor' || activeFeature.id === 'backup'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
         <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname'" :key="activeFeature.id" :mode="activeFeature.id" />
 

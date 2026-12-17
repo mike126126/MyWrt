@@ -234,7 +234,45 @@ function readMenuPaths() {
 	return keys(paths);
 }
 
+// Optional existing accounting services only. No installation, start, commit
+// or database writes. Fixed executable/flags, validated argument, hard output
+// and elapsed-time bounds. Never return truncated JSON as a valid sample.
+function accountingJson(command) {
+	const fd = popen('/bin/busybox timeout 8 ' + command + ' 2>/dev/null | /bin/busybox head -c 262145', 'r');
+	if (!fd)
+		return { available: false, reason: 'query-failed' };
+	const raw = fd.read('all') || '';
+	fd.close();
+	if (!length(raw) || length(raw) > 262144)
+		return { available: false, reason: 'empty-or-too-large' };
+	try {
+		const result = json(raw);
+		return type(result) == 'object' ? { available: true, data: result } : { available: false, reason: 'invalid-data' };
+	} catch (e) {
+		return { available: false, reason: 'invalid-data' };
+	}
+}
+
 const coreMethods = {
+	traffic_history: {
+		args: { device: '', period: '' },
+		call: function(request) {
+			const device = request.args.device;
+			const period = request.args.period;
+			if (!device || !match(device, /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$/) || (period != 'hour' && period != 'day'))
+				return { available: false, reason: 'invalid-arguments' };
+			if (!access('/usr/bin/vnstat'))
+				return { available: false, reason: 'vnstat-not-installed' };
+			return accountingJson('/usr/bin/vnstat --json ' + (period == 'hour' ? 'h 24' : 'd 7') + ' -i ' + shellquote(device));
+		}
+	},
+	host_accounting: {
+		call: function() {
+			if (!access('/usr/sbin/nlbw'))
+				return { available: false, reason: 'nlbwmon-not-installed' };
+			return accountingJson('/usr/sbin/nlbw -c json -g mac,ip');
+		}
+	},
 	connection_counts: {
 		call: function() {
 			return {

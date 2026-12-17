@@ -112,7 +112,7 @@ onBeforeUnmount(() => { active = false; if (timer) clearInterval(timer); snapsho
       <div class="row" style="flex-wrap: wrap; gap: 8px">
         <button class="primary" :disabled="busy || seconds === 0" @click="finish(true)">确认保留</button>
         <button class="pill" :disabled="busy || seconds === 0" @click="finish(false)">立即回滚</button>
-        <button v-if="seconds === 0" class="pill" :disabled="busy" @click="cleanup()">清理本次暂存并重新读取</button>
+        <button v-if="seconds === 0" class="pill" :disabled="busy || clock < pending.recoverAfter" @click="cleanup()">清理本次暂存并重新读取</button>
       </div>
     </div>
     <template v-else-if="snapshot">

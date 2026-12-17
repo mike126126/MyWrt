@@ -2,6 +2,8 @@ import { ApiError } from './errors'
 import { createReservationApi } from './reservations'
 import { createUciTransaction } from './uci-transaction'
 import { createNetworkConfigApi } from './network-config'
+import { createAccountingApi } from './accounting'
+import { createFilesApi } from './router-files'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -498,6 +500,8 @@ export function createApiModules(client: ApiClient) {
     reservations: createReservationApi(client, transaction),
     configuration: createNetworkConfigApi(client, transaction),
     transaction,
+    accounting: createAccountingApi(client),
+    files: createFilesApi(client),
     applications,
     packages,
     diagnostics,
