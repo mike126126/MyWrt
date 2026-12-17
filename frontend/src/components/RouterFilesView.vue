@@ -21,7 +21,11 @@ async function work(fn:(c:AbortController)=>Promise<void>){
 async function list(next:string){
   await work(async c=>{preview.value=null;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value=''}})
 }
-function changeRoot(){void list(root.value)}
+async function changeRoot(){
+  const old=FILE_ROOTS.find(r=>path.value===r.path||path.value.startsWith(r.path+'/'))?.path
+  await list(root.value)
+  if(old&&!path.value.startsWith(root.value))root.value=old
+}
 function parent(){if(path.value!==root.value)void list(path.value.slice(0,path.value.lastIndexOf('/')))}
 function open(e:RouterFile){
   const next=path.value+'/'+e.name

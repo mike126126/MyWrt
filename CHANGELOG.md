@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add guarded DHCP pool range editing and dedicated single-port IPv4 DNAT with existing lease/zone/port checks and explicit exposure confirmation.
 - Add optional vnStat hourly/daily history, nlbwmon per-host accounting, restricted native-ACL Harbor file browser and native CGI backup download. Missing accounting providers are explicit; configuration restore remains a native compatibility workflow.
 - Share the native UCI transaction across static reservations and dedicated LAN→WAN forwarding restrictions (including UTC schedule), DHCP WAN DNS, DHCP lease duration and hostname views; no broad firewall or network write API.
 - Add a pinned native ubus/rpcd fixture integration test for DHCP delta, ACL, timeout rollback, confirmation and rollback cleanup.

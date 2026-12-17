@@ -62,3 +62,5 @@ OpenWrt / ImmortalWrt / FanchmWrt
 配置事务现由一个共享 UCI transaction 实例串行管理，静态 IP、标准 LAN→WAN MAC 转发规则（含 UTC 每日时段）、DHCP WAN IPv4 DNS、LAN DHCP 租期、系统主机名使用同一临时应用、精确 delta、确认和回滚机制。仅配置层验证；实际 firewall4/dnsmasq/netifd 生效、代理绕行、其他管理会话并发仍需专项验收，不把规则存在视为全面禁网。禁止在真机验收前发布为稳定功能。
 
 P2 数据来源：仅按需查询已安装 vnStat 的小时/日记录和 nlbwmon 当前记账周期数据，固定命令、8 秒/256 KiB 输出限制；不启动服务或自动安装软件，不将缺失时间桶视为零或声称完整历史。Harbor 使用现有原生 file ACL、受限目录和逐级 lstat，只读文本预览；配置目录只列文件名。原生 cgi-backup POST 使用内存 SID、备份读取 ACL、32 MiB 流式上限及 gzip 检查，浏览器下载不缓存；恢复仍走 LuCI 原生确认。所有数据按需读取，断开后清理视图。
+
+P1 网络专用配置增加现有静态 LAN 子网的 DHCP 地址池（保留网关及现有租约、拒绝非标准配置）与标准 WAN→LAN IPv4 单端口 DNAT（TCP/UDP、外部端口≥1024、唯一有效租约目标、冲突拒绝、显式暴露确认）。不自动暴露管理服务，不修改已有转发；服务公网可达性与真实 firewall4 行为需真机验收。LAN 管理 IP/子网修改、非标准 WAN 协议仍走原生确认流程。

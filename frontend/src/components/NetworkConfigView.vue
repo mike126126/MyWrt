@@ -8,6 +8,9 @@ const props=defineProps<{mode:ConfigMode;deviceMac?:string}>()
 const auth=useAuthStore()
 const rules=ref<Awaited<ReturnType<typeof api.configuration.restrictions>>|null>(null)
 const setting=ref<Awaited<ReturnType<typeof api.configuration.setting>>|null>(null)
+const pool=ref<Awaited<ReturnType<typeof api.configuration.pool>>|null>(null)
+const ports=ref<Awaited<ReturnType<typeof api.configuration.ports>>|null>(null)
+const poolStart=ref(''),poolLimit=ref(''),protocol=ref<'tcp'|'udp'>('tcp'),external=ref(''),internal=ref(''),target=ref(''),exposure=ref(false)
 const pending=ref(api.transaction.currentPending())
 const busy=ref(false),error=ref(''),message=ref(''),input=ref(''),mac=ref(''),start=ref(''),stop=ref('')
 const now=ref(Date.now())
@@ -22,6 +25,8 @@ async function refresh(){
   busy.value=true;error.value=''
   try{
     if(isRule.value){const r=await api.configuration.restrictions();if(active&&auth.canManage){rules.value=r;mac.value=candidates.value[0]?.mac??''}}
+    else if(props.mode==='pool'){const r=await api.configuration.pool();if(active&&auth.canManage){pool.value=r;poolStart.value=r.start;poolLimit.value=r.limit}}
+    else if(props.mode==='ports'){const r=await api.configuration.ports();if(active&&auth.canManage){ports.value=r;target.value=r.candidates[0]?.ip??''}}
     else {const r=await api.configuration.setting(props.mode as 'wan'|'dhcp'|'hostname');if(active&&auth.canManage){setting.value=r;input.value=r.value}}
     if(active)pending.value=api.transaction.currentPending()
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
@@ -37,8 +42,11 @@ async function execute(fn:()=>Promise<unknown>,status:string){
 function addRule(){void execute(()=>api.configuration.restrict(mac.value,props.mode==='mac'?start.value:'',props.mode==='mac'?stop.value:''),'临时规则已应用，核对后确认。')}
 function removeRule(r:NonNullable<typeof rules.value>['rules'][number]){void execute(()=>api.configuration.restrict(r.mac,r.start,r.stop,true),'临时移除已应用，核对后确认。')}
 function save(){void execute(()=>api.configuration.setSetting(props.mode as 'wan'|'dhcp'|'hostname',input.value.trim()),'临时配置已应用，核对后确认。')}
+function savePool(){void execute(()=>api.configuration.setPool(poolStart.value.trim(),poolLimit.value.trim()),'临时地址池已应用，核对后确认。')}
+function saveForward(){if(exposure.value)void execute(()=>api.configuration.setForward(protocol.value,Number(external.value),target.value,Number(internal.value)),'临时转发已应用；请核对目标服务和访问范围。')}
+function removeForward(r:NonNullable<typeof ports.value>['entries'][number]){void execute(()=>api.configuration.setForward(r.proto as 'tcp'|'udp',Number(r.external),r.ip,Number(r.internal),true),'临时移除转发已应用，核对后确认。')}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
-onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null;setting.value=null})
+onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null;setting.value=null;pool.value=null;ports.value=null})
 </script>
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式可配置。</p>
@@ -76,6 +84,32 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
           <button class="primary" :disabled="busy||!mac||(mode==='mac'&&(!start||!stop||start>=stop))" @click="addRule">临时应用 WAN 转发限制</button>
         </template>
         <p v-else class="sub">非标准防火墙区域或账号无写权限，仅可查看。</p>
+      </template>
+      <template v-else-if="mode==='pool'&&pool">
+        <p class="sub">当前 LAN {{ pool.subnet?.address??'未知' }}/{{ pool.subnet?.prefix??'?' }}。以网络地址为起点设置 DHCP 池偏移和地址数量；不修改路由器 LAN IP，不允许排除现有租约或覆盖网关。</p>
+        <label>起始偏移<input v-model="poolStart" type="number" min="1" :disabled="busy||!pool.canWrite||!pool.supported"></label>
+        <label>地址数量<input v-model="poolLimit" type="number" min="1" max="4096" :disabled="busy||!pool.canWrite||!pool.supported"></label>
+        <button class="primary" :disabled="busy||!pool.canWrite||!pool.supported||!poolStart||!poolLimit" @click="savePool">临时应用地址池</button>
+        <p v-if="!pool.supported" class="sub">当前 LAN 或 DHCP 结构不支持专用地址池编辑。</p>
+      </template>
+      <template v-else-if="mode==='ports'&&ports">
+        <p class="sub">端口转发可能把内网服务暴露到外网。仅支持标准 WAN→LAN IPv4 单端口 TCP/UDP 转发；不自动开放路由器管理端口，不覆盖其他规则。</p>
+        <div v-for="r in ports.entries" :key="r.section" class="entry">
+          <strong>{{ r.name }}</strong>
+          <div>{{ r.proto }} · WAN:{{ r.external }} → {{ r.ip||'未知' }}:{{ r.internal }}</div>
+          <button v-if="r.managed" class="pill" :disabled="busy||!ports.canWrite||!ports.supported" @click="removeForward(r)">临时移除</button>
+          <small v-else>原生规则（只读）</small>
+        </div>
+        <p v-if="!ports.entries.length" class="sub">未配置端口转发。</p>
+        <template v-if="ports.supported&&ports.canWrite">
+          <label>协议<select v-model="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+          <label>外部端口（1024–65535）<input v-model="external" type="number" min="1024" max="65535"></label>
+          <label>目标设备<select v-model="target"><option v-for="d in ports.candidates" :key="d.mac" :value="d.ip">{{ d.name||d.mac }} · {{ d.ip }}</option></select></label>
+          <label>目标端口<input v-model="internal" type="number" min="1" max="65535"></label>
+          <label class="row"><input v-model="exposure" type="checkbox">我确认目标服务需要对 WAN 暴露，并已设置服务认证及安全防护。</label>
+          <button class="primary" :disabled="busy||!exposure||!target||!external||!internal" @click="saveForward">临时应用端口转发</button>
+        </template>
+        <p v-else class="sub">当前账号权限或网络结构不支持专用编辑。</p>
       </template>
       <template v-else-if="!isRule&&setting">
         <p v-if="mode==='wan'" class="sub">仅修改 DHCP WAN 的 IPv4 DNS；不修改 LAN、IPv6、Nikki 或其他插件 DNS。当前自动 DNS：{{ setting.peerDns?'启用':'关闭' }}。</p>

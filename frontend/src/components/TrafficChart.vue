@@ -203,8 +203,8 @@ function onPointerLeave(): void {
       <g v-if="period !== 0">
         <g v-for="p in historicalBars" :key="p.timestamp">
           <title>{{ new Date(p.timestamp).toLocaleString() }} · ↓ {{ formatBytes(p.rx) }} · ↑ {{ formatBytes(p.tx) }}</title>
-          <rect :x="p.slot*historicalWidth+2" :y="120-p.rx/historicalMax*102" :width="historicalWidth*.39" :height="p.rx/historicalMax*102" fill="white" rx="1"/>
-          <rect :x="p.slot*historicalWidth+historicalWidth*.48" :y="120-p.tx/historicalMax*102" :width="historicalWidth*.39" :height="p.tx/historicalMax*102" fill="#65f7ea" rx="1"/>
+          <rect :x="p.slot*historicalWidth+2" :y="120-p.rx/historicalMax*102" :width="historicalWidth*.39" :height="p.rx/historicalMax*102" fill="white" rx="1" />
+          <rect :x="p.slot*historicalWidth+historicalWidth*.48" :y="120-p.tx/historicalMax*102" :width="historicalWidth*.39" :height="p.tx/historicalMax*102" fill="#65f7ea" rx="1" />
         </g>
       </g>
     </svg>

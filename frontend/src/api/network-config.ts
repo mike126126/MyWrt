@@ -2,7 +2,7 @@ import type { ApiClient } from './client'
 import { ApiError } from './errors'
 import { configPermissions, exactDeltas, uciValues, type UciSection, type UciDelta, type UciTransaction, type UciPlan } from './uci-transaction'
 import { parseLeaseCandidates } from './reservations'
-export type ConfigMode='black'|'mac'|'wan'|'dhcp'|'hostname'
+export type ConfigMode='black'|'mac'|'wan'|'dhcp'|'hostname'|'pool'|'ports'
 const fields = (s: UciSection) => Object.fromEntries(Object.entries(s).filter(([k])=>!k.startsWith('.')))
 const asList = (v:unknown):string[]=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):typeof v==='string'?v.split(/\s+/).filter(Boolean):[]
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
@@ -33,6 +33,68 @@ function standardZones(sections:Record<string,UciSection>):boolean{
   const zones=Object.values(sections).filter(s=>s['.type']==='zone')
   const lan=zones.filter(s=>s.name==='lan'),wan=zones.filter(s=>s.name==='wan')
   return lan.length===1 && wan.length===1 && asList(lan[0]?.network).includes('lan') && asList(wan[0]?.network).includes('wan')
+}
+function ipv4Number(v:string):number|null {
+  const p=v.split('.')
+  if(p.length!==4||p.some(x=>!/^(0|[1-9][0-9]{0,2})$/.test(x)||Number(x)>255))return null
+  return p.reduce((n,x)=>n*256+Number(x),0)
+}
+export interface LanSubnet { base:number; size:number; gateway:number; address:string; prefix:number }
+export function parseLanSubnet(s:UciSection|undefined):LanSubnet|null {
+  if(!s||s['.type']!=='interface'||s.proto!=='static')return null
+  const addresses=asList(s.ipaddr)
+  if(addresses.length!==1)return null
+  const [address,embedded]=addresses[0]!.split('/')
+  const gateway=ipv4Number(address??'')
+  if(gateway===null||!ipv4Dns(address??''))return null
+  const mask=typeof s.netmask==='string'?ipv4Number(s.netmask):null
+  const maskBits=mask===null?'':mask.toString(2).padStart(32,'0')
+  if(mask!==null&&!/^1*0*$/.test(maskBits))return null
+  const prefix=embedded!==undefined&&/^\d{1,2}$/.test(embedded)?Number(embedded):mask===null?NaN:maskBits.replace(/0+$/,'').length
+  if(!Number.isInteger(prefix)||prefix<16||prefix>30||(mask!==null&&prefix!==maskBits.replace(/0+$/,'').length))return null
+  const size=2**(32-prefix),base=Math.floor(gateway/size)*size
+  if(gateway<=base||gateway>=base+size-1)return null
+  return {base,size,gateway,address:address!,prefix}
+}
+export function validPool(subnet:LanSubnet,start:number,limit:number,activeIps:string[]):boolean{
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(limit)||start<1||limit<1||limit>4096||start+limit>subnet.size-1)return false
+  const first=subnet.base+start,last=first+limit-1
+  if(subnet.gateway>=first&&subnet.gateway<=last)return false
+  return activeIps.every(ip=>{const n=ipv4Number(ip);return n!==null&&(n<=subnet.base||n>=subnet.base+subnet.size-1||(n>=first&&n<=last))})
+}
+const isPort=(p:number)=>Number.isSafeInteger(p)&&p>=1&&p<=65535
+function portMatches(value:unknown,port:number):boolean{
+  const tokens=asList(value)
+  if(!tokens.length)return true
+  return tokens.some(t=>{
+    const m=t.match(/^(\d{1,5})(?:[-:](\d{1,5}))?$/)
+    if(!m)return true // unknown/negated/wildcard means fail closed
+    const lo=Number(m[1]),hi=Number(m[2]??m[1])
+    return !isPort(lo)||!isPort(hi)||hi<lo||(lo<=port&&port<=hi)
+  })
+}
+function portProtocol(s:UciSection,proto:'tcp'|'udp'):boolean{
+  const p=asList(s.proto).map(x=>x.toLowerCase())
+  if(!p.length)return true
+  const known=['tcp','udp','tcpudp','all','any','icmp','ipv6-icmp','icmpv6','esp','ah','gre','igmp']
+  return p.some(x=>!known.includes(x)||x===proto||['tcpudp','all','any'].includes(x))
+}
+export function portConflict(sections:Record<string,UciSection>,proto:'tcp'|'udp',port:number):boolean{
+  return Object.values(sections).some(s=>{
+    if(s.enabled==='0'||s.family==='ipv6'||!portProtocol(s,proto))return false
+    if(s['.type']==='redirect'&&(s.src==='wan'||s.src==='*'||s.src===undefined))return portMatches(s.src_dport,port)
+    if(s['.type']==='rule'&&s.target==='ACCEPT'&&(s.src==='wan'||s.src==='*')&&!s.dest)return portMatches(s.dest_port,port)
+    return false
+  })
+}
+function forwardValues(proto:'tcp'|'udp',external:number,ip:string,internal:number):Record<string,string>{
+  return {name:'MyWrt '+proto.toUpperCase()+' '+external,src:'wan',dest:'lan',family:'ipv4',proto,src_dport:String(external),dest_ip:ip,dest_port:String(internal),target:'DNAT'}
+}
+function parseForward(section:string,s:UciSection){
+  const proto=s.proto,external=Number(s.src_dport),internal=Number(s.dest_port),ip=String(s.dest_ip??'')
+  const managed=s['.type']==='redirect'&&(proto==='tcp'||proto==='udp')&&isPort(external)&&external>=1024&&isPort(internal)&&ipv4Dns(ip)&&
+    section==='mywrt_dnat_'+proto+'_'+external&&sameFields(fields(s),forwardValues(proto,external,ip,internal))
+  return {section,name:String(s.name??section),proto:String(s.proto??''),external:String(s.src_dport??'任意'),internal:String(s.dest_port??''),ip,managed}
 }
 function namedSection(v:string):boolean{return /^[A-Za-z0-9_]+$/.test(v)}
 function uniqueSection(sections:Record<string,UciSection>,type:string,filter:(s:UciSection)=>boolean){
@@ -115,5 +177,62 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
       return changePlan(config,section,before,{hostname:input},'系统主机名 '+input)
     })
   }
-  return {restrictions,restrict,setting,setSetting}
+  async function pool(){
+    const [network,dhcp,leases]=await Promise.all([read('network'),read('dhcp'),client.callRead('luci-rpc','getDHCPLeases',{family:4})])
+    const subnet=parseLanSubnet(network.lan)
+    const [section,s]=uniqueSection(dhcp,'dhcp',v=>v.interface==='lan')
+    return {section,subnet,start:String(s.start??''),limit:String(s.limit??''),leaseCount:parseLeaseCandidates(leases).length,
+      supported:!!subnet&&s.ignore!=='1'&&s.dynamicdhcp!=='0'&&s.start!==undefined&&s.limit!==undefined,
+      canWrite:await configPermissions(client,'dhcp',['set'])}
+  }
+  async function setPool(startInput:string,limitInput:string){
+    return tx.run(async()=>{
+      if(!/^\d{1,5}$/.test(startInput)||!/^\d{1,5}$/.test(limitInput))throw new ApiError('invalid','请输入有效地址池偏移与数量')
+      const [network,dhcp,leases]=await Promise.all([read('network'),read('dhcp'),client.callRead('luci-rpc','getDHCPLeases',{family:4})])
+      const subnet=parseLanSubnet(network.lan)
+      const [section,s]=uniqueSection(dhcp,'dhcp',v=>v.interface==='lan')
+      const rawLeases=(leases as {dhcp_leases?:unknown})?.dhcp_leases
+      if(!Array.isArray(rawLeases))throw new ApiError('invalid','无法核对当前 DHCP 租约')
+      // Ambiguous/expired records may still have an address in use. Check all
+      // valid addresses in the LAN rather than silently discarding duplicates.
+      const ips=rawLeases.flatMap(l=>l&&typeof l.ipaddr==='string'&&ipv4Number(l.ipaddr)!==null?[l.ipaddr]:[])
+      const start=Number(startInput),limit=Number(limitInput)
+      if(!subnet||s.ignore==='1'||s.dynamicdhcp==='0'||!validPool(subnet,start,limit,ips))throw new ApiError('invalid','地址池必须位于当前 LAN 子网、避开网关并保留现有租约地址')
+      return changePlan('dhcp',section,s,{start:String(start),limit:String(limit)},'LAN DHCP 地址池 '+start+' / '+limit)
+    })
+  }
+  async function ports(){
+    const [firewall,network,leases]=await Promise.all([read('firewall'),read('network'),client.callRead('luci-rpc','getDHCPLeases',{family:4})])
+    const subnet=parseLanSubnet(network.lan)
+    const candidates=subnet?parseLeaseCandidates(leases).filter(l=>{
+      const ip=ipv4Number(l.ip);return ip!==null&&ip>subnet.base&&ip<subnet.base+subnet.size-1&&ip!==subnet.gateway
+    }):[]
+    return {supported:standardZones(firewall)&&!!subnet,canWrite:await configPermissions(client,'firewall',['add','delete']),
+      entries:Object.entries(firewall).filter(([,s])=>s['.type']==='redirect').map(([k,s])=>parseForward(k,s)),candidates}
+  }
+  async function setForward(proto:'tcp'|'udp',external:number,ip:string,internal:number,remove=false){
+    return tx.run(async()=>{
+      if((proto!=='tcp'&&proto!=='udp')||!isPort(external)||external<1024||!isPort(internal)||!ipv4Dns(ip))throw new ApiError('invalid','仅支持 TCP/UDP、外部端口 1024–65535 与合法目标')
+      const section='mywrt_dnat_'+proto+'_'+external
+      const [all,network]=await Promise.all([read('firewall'),read('network')])
+      const subnet=parseLanSubnet(network.lan)
+      if(!standardZones(all)||!subnet)throw new ApiError('unsupported','非标准 LAN/WAN 区域或静态 LAN 子网')
+      const values=forwardValues(proto,external,ip,internal)
+      if(remove){
+        if(!all[section]||!parseForward(section,all[section]!).managed||!sameFields(fields(all[section]!),values))throw new ApiError('invalid','仅允许移除 MyWrt 创建且未被外部修改的转发')
+      }else{
+        const n=ipv4Number(ip)
+        if(n===null||n<=subnet.base||n>=subnet.base+subnet.size-1||n===subnet.gateway)throw new ApiError('invalid','目标不是当前 LAN 内部设备')
+        const leases=parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))
+        if(!leases.some(l=>l.ip===ip))throw new ApiError('invalid','目标设备没有唯一有效租约')
+        if(Object.hasOwn(all,section)||portConflict(all,proto,external))throw new ApiError('invalid','外部端口存在冲突或无法安全判断')
+      }
+      const options=Object.entries(values).map(([k,v])=>['set',section,k,v])
+      return {config:'firewall',method:remove?'delete':'add',args:remove?{section}:{type:'redirect',name:section,values},
+        label:(remove?'移除':'新增')+' '+proto.toUpperCase()+' WAN:'+external+' → '+ip+':'+internal,
+        matches:raw=>remove?exactDeltas(raw,'firewall',[['remove',section]]):['set','add'].some(cmd=>exactDeltas(raw,'firewall',[[cmd,section,'redirect'],...options])),
+        verify:sections=>remove?!Object.hasOwn(sections,section):!!sections[section]&&parseForward(section,sections[section]!).managed&&sameFields(fields(sections[section]!),values)}
+    })
+  }
+  return {restrictions,restrict,setting,setSetting,pool,setPool,ports,setForward}
 }

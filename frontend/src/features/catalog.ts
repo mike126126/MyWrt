@@ -147,7 +147,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(2, '网络接口', 2, 0, [
     ['wan', '互联网 · WAN', 'WAN 状态及标准 DHCP WAN 自定义 DNS', 'wan', 'available'],
-    ['lan', '局域网 · LAN', '路由器地址与子网掩码（当前只读）', 'lan', 'available'],
+    ['lan', '局域网 · LAN', 'LAN 状态及现有子网 DHCP 地址池配置', 'lan', 'available'],
     ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['dhcp', 'DHCP 服务', 'DHCP 状态与租期配置', 'dhcp', 'available'],
     ['ipv6', 'IPv6', '地址获取与前缀分配', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
@@ -161,7 +161,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(2, '防火墙与转发', 4, 2, [
     ['firewall', '防火墙设置', '入站、出站与转发策略', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['ports', '端口转发', '外部端口与内网服务映射', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['ports', '端口转发', '标准 IPv4 TCP/UDP 单端口转发（需确认）', 'configuration', 'available'],
     ['acl', '通信规则', '按区域、协议与端口控制流量', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
     ['fastnat', 'FastNAT 加速', '转发加速状态与配置', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),

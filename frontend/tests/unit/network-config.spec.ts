@@ -1,0 +1,50 @@
+import {describe,expect,it,vi} from 'vitest'
+import {parseLanSubnet,validPool,portConflict,createNetworkConfigApi} from '@/api/network-config'
+import {createUciTransaction,exactDeltas} from '@/api/uci-transaction'
+import {ApiClient} from '@/api/client'
+import type {Transport} from '@/api/transport'
+const lan={'.type':'interface',proto:'static',ipaddr:'192.168.88.1',netmask:'255.255.255.0'}
+describe('LAN pool and port-forward safety',()=>{
+  it('accepts a single contiguous static LAN subnet only',()=>{
+    const s=parseLanSubnet(lan)!
+    expect(s.prefix).toBe(24)
+    expect(validPool(s,100,100,['192.168.88.101'])).toBe(true)
+    expect(validPool(s,1,100,[])).toBe(false)
+    expect(validPool(s,250,20,[])).toBe(false)
+    expect(validPool(s,100,10,['192.168.88.120'])).toBe(false)
+    expect(parseLanSubnet({...lan,netmask:'255.0.255.0'})).toBeNull()
+    expect(parseLanSubnet({...lan,ipaddr:['192.168.88.1/24','192.168.89.1/24']})).toBeNull()
+  })
+  it('rejects ambiguous or overlapping redirects and WAN input accepts',()=>{
+    expect(portConflict({a:{'.type':'redirect',src:'wan',proto:'tcp',src_dport:'8000-9000'}},'tcp',8080)).toBe(true)
+    expect(portConflict({a:{'.type':'redirect',src:'wan',proto:'udp',src_dport:'8080'}},'tcp',8080)).toBe(false)
+    expect(portConflict({a:{'.type':'rule',src:'wan',target:'ACCEPT',proto:'all'}},'tcp',8080)).toBe(true)
+    expect(portConflict({a:{'.type':'rule',src:'wan',target:'ACCEPT',proto:'icmp'}},'tcp',8080)).toBe(false)
+    expect(portConflict({a:{'.type':'redirect',src:'wan',proto:'tcp',src_dport:'!8080'}},'tcp',8080)).toBe(true)
+  })
+  it('shares a pending transaction across features and never auto-confirms',async()=>{
+    const sections:Record<string,Record<string,unknown>>={system:{'.type':'system',hostname:'old'}}
+    let deltas:unknown[][]=[]
+    const call=vi.fn(async(_sid:string,obj:string,method:string,args?:Record<string,unknown>)=>{
+      if(obj==='session'&&method==='login')return {ubus_rpc_session:'sid-test',expires:1800}
+      if(obj==='session'&&method==='access')return {access:true}
+      if(method==='get')return {values:sections}
+      if(method==='changes')return {changes:deltas.length?{system:deltas}:{}}
+      if(method==='set'){deltas=[['set','system','hostname','new']];return {}}
+      if(method==='apply'){sections.system!.hostname='new';deltas=[];return {}}
+      if(method==='confirm')return {}
+      return {args}
+    })
+    const client=new ApiClient({kind:'router',call:call as Transport['call']})
+    const tx=createUciTransaction(client),config=createNetworkConfigApi(client,tx)
+    await client.login('root','fixture')
+    await config.setSetting('hostname','new')
+    expect(tx.currentPending()?.label).toContain('new')
+    await expect(config.setSetting('hostname','next')).rejects.toThrow('已有配置事务')
+    expect(call.mock.calls.some(c=>c[2]==='confirm')).toBe(false)
+    await tx.finish(true)
+    expect(tx.currentPending()).toBeNull()
+    expect(call.mock.calls.filter(c=>c[2]==='confirm')).toHaveLength(1)
+    expect(exactDeltas({changes:{system:[['set','system','hostname','new']]}},'system',[['set','system','hostname','new']])).toBe(true)
+  })
+})

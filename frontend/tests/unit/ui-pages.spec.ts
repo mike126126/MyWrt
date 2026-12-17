@@ -44,14 +44,14 @@ describe('UI pages, navigation, login gate, and honest feature states', () => {
       expect(wrapper.find('h1').text()).toBe(heading)
     }
 
-    // Native compatibility is not presented as a completed MyWrt-specific feature.
+    // Dedicated port-forwarding view keeps its native fallback and does not claim a successful write.
     await router.push('/network')
     await flushPromises()
     const portsBtn = wrapper.findAll('button').find((b) => b.text().includes('端口转发'))
     expect(portsBtn).toBeTruthy()
     await portsBtn!.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('MyWrt 专用页面尚在开发')
+    expect(wrapper.text()).toContain('端口转发')
     expect(wrapper.find('a[href="/cgi-bin/luci/admin/network/firewall/forwards"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('已应用')
 

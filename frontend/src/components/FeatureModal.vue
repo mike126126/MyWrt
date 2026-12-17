@@ -261,7 +261,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <HostAccountingView v-else-if="activeFeature.id === 'ranking' || activeFeature.id === 'peruser'" :key="activeFeature.id" :mode="activeFeature.id" />
         <RouterFilesView v-else-if="activeFeature.id === 'harbor' || activeFeature.id === 'backup'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
-        <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
 
         <!-- System device info -->
         <template v-else-if="activeFeature.mode === 'info'">
@@ -317,8 +317,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </template>
           <p v-else class="sub">未检测到 LAN 接口。</p>
           <div class="banner" style="margin-top: 12px">
-            <span>v0.1.0-alpha.1 仅提供只读状态展示，不修改真实 LAN 配置。</span>
+            <span>LAN 管理地址及子网改动仍使用原生页面；下方支持安全调整现有子网的 DHCP 地址池。</span>
           </div>
+          <NetworkConfigView mode="pool" />
         </template>
 
         <!-- DHCP readonly -->
