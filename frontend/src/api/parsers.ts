@@ -389,6 +389,7 @@ export function discoverApplications(
       adapterMode: entry.adapterMode as DiscoveredApplication['adapterMode'],
       status: matchedPkg ? 'available' : 'not-installed',
       running,
+      initScripts: [...entry.initScripts],
       luciPath: matchedPkg && menuPaths.includes(entry.luciPath) ? entry.luciPath : undefined,
       iconIndex: entry.iconIndex,
     }

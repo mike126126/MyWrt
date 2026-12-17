@@ -7,6 +7,7 @@ import ReservationView from './ReservationView.vue'
 import NetworkConfigView from './NetworkConfigView.vue'
 import HostAccountingView from './HostAccountingView.vue'
 import RouterFilesView from './RouterFilesView.vue'
+import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -35,7 +36,12 @@ const nativePath = computed(() => activeFeature.value
   ? pluginFeaturePath(activeFeature.value.id, data.applications) ?? nativeFeaturePath(activeFeature.value.id)
   : undefined)
 
+const activeApplication = computed(() => {
+  const modal=ui.modal
+  return modal.kind==='application'?data.applications.find(a=>a.id===modal.id):undefined
+})
 const modalTitle = computed(() => {
+  if(ui.modal.kind==='application')return activeApplication.value?.name??'应用详情'
   if (ui.modal.kind === 'feature') return activeFeature.value?.name ?? '功能详情'
   if (ui.modal.kind === 'device') return ui.modal.device.name
   if (ui.modal.kind === 'messages') return '消息中心'
@@ -138,6 +144,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <span v-else>连接并验证后可用</span>
         </div>
         <button class="primary" @click="handleLogout">退出登录</button>
+      </template>
+
+      <template v-else-if="ui.modal.kind === 'application'">
+        <ApplicationDetailsView v-if="auth.canManage && !auth.isMockMode && activeApplication" :key="activeApplication.id" :app="activeApplication" />
+        <p v-else class="sub">连接并验证后可读取真实插件状态。</p>
       </template>
 
       <!-- Client Device Details -->

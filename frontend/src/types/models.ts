@@ -188,6 +188,7 @@ export interface DiscoveredApplication {
   adapterMode: PluginAdapterMode
   status: FeatureStatus
   running: boolean | null
+  initScripts?: string[]
   luciPath?: string
   iconIndex: number
 }

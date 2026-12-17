@@ -6,6 +6,7 @@ export type ModalState =
   | { kind: 'none' }
   | { kind: 'feature'; featureId: string; fromSearch: boolean }
   | { kind: 'device'; device: ClientDevice }
+  | { kind: 'application'; id: string }
   | { kind: 'messages' }
   | { kind: 'account' }
 
@@ -34,6 +35,8 @@ export const useUiStore = defineStore('ui', () => {
     modal.value = { kind: 'device', device }
   }
 
+  function openApplication(id:string):void { modal.value={kind:'application',id} }
+
   function openMessages(): void {
     modal.value = { kind: 'messages' }
   }
@@ -54,6 +57,7 @@ export const useUiStore = defineStore('ui', () => {
     showToast,
     openFeature,
     openDevice,
+    openApplication,
     openMessages,
     openAccount,
     closeModal,

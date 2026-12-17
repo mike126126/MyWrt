@@ -283,6 +283,16 @@ export function createApiModules(client: ApiClient) {
   }
 
   const applications = {
+    async serviceStatus(names:readonly string[],signal?:AbortSignal):Promise<{name:string;state:'running'|'stopped'|'unknown';instances:number|null}[]> {
+      const allowed=new Set(['nikki','oaf','openappfilter','appfilter','tailscale','tailscaled','fwx','fwx-appfilter','fwx-macfilter'])
+      return Promise.all([...new Set(names)].filter(n=>allowed.has(n)).map(async name=>{
+        const raw=await tryCall<Record<string,unknown>>('service','list',{name,verbose:false},signal)
+        const service=raw?.[name] as {instances?:Record<string,{running?:unknown}>}|undefined
+        const items=service?.instances&&typeof service.instances==='object'?Object.values(service.instances):null
+        const state=items?.some(v=>v?.running===true)?'running':items?.length&&items.every(v=>v?.running===false)?'stopped':'unknown'
+        return {name,state,instances:items?.length??null}
+      }))
+    },
     async discover(signal?: AbortSignal): Promise<{
       apps: DiscoveredApplication[]
       installedPackages: InstalledPackage[]
