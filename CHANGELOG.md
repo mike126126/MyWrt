@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add throttled online/foreground PWA background update discovery, bounded version fetch, avoid initial-control reload, and verify replacement activation and old-cache removal.
+
 - Add hardware-reported automatic-channel bandwidth choices and explicit 5 GHz automatic DFS policy, with 6 GHz SAE/PMF guard; test failed and staged PWA cache updates.
 
 - Add restricted LAN/guest zone default forwarding policy editing, three viewport offline/reauth E2E coverage, and enforce kernel and legacy updater gates on candidate/release builds.

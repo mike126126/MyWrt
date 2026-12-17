@@ -481,7 +481,7 @@ test('PWA update keeps the old shell on failed precache and stages a verified re
     const old=await page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))
     expect(old).toHaveLength(1)
     workerRevision='fffffffffffffff1';failPrecache=true
-    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update();const worker=reg.installing;if(worker&&worker.state!=='redundant')await new Promise<void>(resolve=>{worker.addEventListener('statechange',()=>{if(worker.state==='redundant'||worker.state==='installed')resolve()})})})
+    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update().catch(()=>{});const worker=reg.installing;if(worker&&!['redundant','installed'].includes(worker.state))await new Promise<void>(resolve=>{const done=()=>{if(['redundant','installed'].includes(worker.state)){worker.removeEventListener('statechange',done);resolve()}};worker.addEventListener('statechange',done);done()})})
     await expect.poll(()=>page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))).toEqual(old)
     failPrecache=false;workerRevision='fffffffffffffff2'
     await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()})
@@ -490,5 +490,10 @@ test('PWA update keeps the old shell on failed precache and stages a verified re
     await context.setOffline(true)
     await page.reload({waitUntil:'domcontentloaded'})
     await expect(page.getByText('离线 · 无法连接路由器。',{exact:false})).toBeVisible()
+    await context.setOffline(false)
+    // Explicitly activate the verified worker; the actual app defers activation
+    // until the user requests it or all controlled windows have closed.
+    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;reg.waiting?.postMessage({type:'SKIP_WAITING'})})
+    await expect.poll(()=>page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))).toEqual(['mywrt-static-fffffffffffffff2'])
   }finally{await context.setOffline(false);workerRevision='';failPrecache=false}
 })

@@ -28,3 +28,4 @@ Consolidated integration candidate: firewall isolation, LAN migration, Nikki hea
 # final native exam menu and roaming helper integration
 # consolidated network policy, cross-device PWA and release gates
 # final advanced radio and PWA cache lifecycle coverage
+# final background PWA update and activation checks

@@ -22,19 +22,24 @@ let swRegistration: ServiceWorkerRegistration | null = null
 let waitingWorker: ServiceWorker | null = null
 let deferredInstall: BeforeInstallPromptEvent | null = null
 let isReloading = false
+let checking: Promise<boolean> | null = null
+let lastBackgroundCheck = 0
+let backgroundRegistered = false
 
 async function fetchRouterStaticVersion(): Promise<string | null> {
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),4000)
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store', credentials: 'same-origin' })
+    const res = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store', credentials: 'same-origin', signal:controller.signal })
     if (!res.ok) return null
     const data = (await res.json()) as { version?: string }
     return typeof data.version === 'string' ? data.version : null
   } catch {
     return null
-  }
+  } finally {clearTimeout(timer)}
 }
 
-export async function checkForPwaUpdate(): Promise<boolean> {
+async function checkNow(): Promise<boolean> {
   const remoteVer = await fetchRouterStaticVersion()
   if (remoteVer && remoteVer !== __APP_VERSION__) {
     pwaState.pendingVersion = remoteVer
@@ -52,6 +57,18 @@ export async function checkForPwaUpdate(): Promise<boolean> {
     }
   }
   return pwaState.updateReady
+}
+
+export function checkForPwaUpdate():Promise<boolean>{
+  if(checking)return checking
+  if(!navigator.onLine||!swRegistration)return Promise.resolve(pwaState.updateReady)
+  checking=checkNow().finally(()=>{checking=null})
+  return checking
+}
+function backgroundCheck():void{
+  if(document.hidden||!navigator.onLine||!swRegistration||api.transaction.hasUnresolved()||Date.now()-lastBackgroundCheck<300000)return
+  lastBackgroundCheck=Date.now()
+  void checkForPwaUpdate()
 }
 
 export function initPwa(): void {
@@ -93,6 +110,10 @@ export function initPwa(): void {
     .then((reg) => {
       swRegistration = reg
       pwaState.registered = true
+      if(!backgroundRegistered){backgroundRegistered=true;window.addEventListener('online',backgroundCheck);document.addEventListener('visibilitychange',backgroundCheck);setInterval(backgroundCheck,300000)}
+      // Registration already checks the worker. Future foreground/reconnect checks
+      // stage updates in the background without forcing a reload of live forms.
+      lastBackgroundCheck=Date.now()
       if (reg.waiting) {
         waitingWorker = reg.waiting
         pwaState.updateReady = true
@@ -118,11 +139,14 @@ export function initPwa(): void {
         })
       })
 
+      let previousController=navigator.serviceWorker.controller
       navigator.serviceWorker.addEventListener('controllerchange', () => {
+        const initial=!previousController;previousController=navigator.serviceWorker.controller
+        if(initial)return
         if (isReloading) return
         // Initial control or another tab's activation must not interrupt
         // an in-flight form, login or native rollback confirmation.
-        if (api.transaction.hasUnresolved() || document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) {
+        if (api.transaction.hasUnresolved() || document.activeElement?.matches('input, textarea, select, [contenteditable=true]') || document.querySelector('.modal-backdrop')) {
           pwaState.updateReady = true
           return
         }
