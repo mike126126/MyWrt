@@ -56,6 +56,9 @@ function standardWan(s:UciSection|undefined):boolean{
     ['ipaddr','netmask','gateway','username','password'].every(k=>s[k]===undefined||typeof s[k]==='string')
 }
 export const validPppoeCredential=(v:string)=>v.length>0&&new TextEncoder().encode(v).length<=128&&!/[\x00-\x1f\x7f]/.test(v)
+export function zoneForwardChoice(s:UciSection,section:string){
+  return named(section)&&s['.type']==='zone'&&['lan','guest'].includes(str(s.name))&&list(s.network).length===1&&list(s.network)[0]===s.name&&['ACCEPT','REJECT','DROP'].includes(str(s.forward))
+}
 function restrictedRule(section:string,s:UciSection){
   const mac=str(s.src_mac),proto=str(s.proto),port=str(s.dest_port)
   return /^mywrt_acl_[0-9a-f]{12}_(tcp|udp)_\d{1,5}$/.test(section)&&s['.type']==='rule'&&validFwxMac(mac)&&['tcp','udp'].includes(proto)&&/^\d{1,5}$/.test(port)&&Number(port)>0&&Number(port)<=65535&&
@@ -261,9 +264,16 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
       const all=await read('firewall')
       const d=Object.entries(all).filter(([,s])=>s['.type']==='defaults')
       const defaults=d.length===1?d[0]![1]:null
-      return {zones:Object.entries(all).filter(([,s])=>s['.type']==='zone').map(([section,s])=>({section,name:str(s.name),networks:list(s.network),input:str(s.input),output:str(s.output),forward:str(s.forward),masq:str(s.masq)})),
+      return {zones:Object.entries(all).filter(([,s])=>s['.type']==='zone').map(([section,s])=>({section,name:str(s.name),networks:list(s.network),input:str(s.input),output:str(s.output),forward:str(s.forward),masq:str(s.masq),canForward:zoneForwardChoice(s,section)})),
         rules:Object.entries(all).filter(([,s])=>s['.type']==='rule').slice(0,300).map(([section,s])=>({section,name:str(s.name),src:str(s.src),dest:str(s.dest),proto:list(s.proto),port:list(s.dest_port),target:str(s.target),enabled:str(s.enabled),mac:str(s.src_mac),managed:restrictedRule(section,s),canToggle:named(section)&&s.src==='lan'&&s.dest==='wan'&&['REJECT','DROP'].includes(str(s.target))&&(s.enabled===undefined||['0','1'].includes(str(s.enabled)))})),
-        canRules:await configPermissions(client,'firewall',['add','delete']),flow:str(defaults?.flow_offloading),hardware:str(defaults?.flow_offloading_hw),canWrite:!!defaults&&named(d[0]![0])&&await configPermissions(client,'firewall',['set'])}
+        canRules:await configPermissions(client,'firewall',['add','delete']),canZone:await configPermissions(client,'firewall',['set']),flow:str(defaults?.flow_offloading),hardware:str(defaults?.flow_offloading_hw),canWrite:!!defaults&&named(d[0]![0])&&await configPermissions(client,'firewall',['set'])}
+    },
+    async setZoneForward(section:string,before:string,next:string){
+      return tx.run(async()=>{
+        const all=await read('firewall'),s=all[section]
+        if(!s||!zoneForwardChoice(s,section)||s.forward!==before||!['REJECT','DROP'].includes(next)||next===before||Object.values(all).filter(r=>r['.type']==='zone'&&r.name===s.name).length!==1)throw new ApiError('unsupported','仅允许收紧标准单网络 LAN/guest 区域的默认转发策略')
+        return scalarPlan('firewall',section,s,{forward:next},'区域 '+str(s.name)+' 默认转发 '+next)
+      })
     },
     async setRuleEnabled(section:string,before:string,next:boolean){
       return tx.run(async()=>{

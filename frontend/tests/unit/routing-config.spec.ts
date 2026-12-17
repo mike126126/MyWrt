@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {ipv4Network,validWanStatic,ipv6DnsList,subnetReferences} from '@/api/routing-config'
+import {ipv4Network,validWanStatic,ipv6DnsList,subnetReferences,zoneForwardChoice} from '@/api/routing-config'
 import {parseLanSubnet} from '@/api/network-config'
 describe('Guarded routing settings',()=>{
   it('requires aligned nondefault network targets',()=>{
@@ -24,4 +24,12 @@ it('detects old subnet references in UCI values, not metadata',()=>{
  expect(subnetReferences({dest_ip:'192.168.88.99'},sub)).toBe(true)
  expect(subnetReferences(['6,192.168.88.2','192.168.1.1'],sub)).toBe(true)
  expect(subnetReferences({'.name':'192.168.88.2',target:'192.168.1.0/24'},sub)).toBe(false)
+})
+
+it('limits zone policy edits to explicitly configured single LAN or guest zones',()=>{
+ const zone={'.type':'zone',name:'lan',network:['lan'],forward:'ACCEPT'}
+ expect(zoneForwardChoice(zone,'lan')).toBe(true)
+ expect(zoneForwardChoice({...zone,network:['lan','vpn']},'lan')).toBe(false)
+ expect(zoneForwardChoice({...zone,name:'wan',network:['wan']},'wan')).toBe(false)
+ expect(zoneForwardChoice({...zone,forward:'unknown'},'lan')).toBe(false)
 })

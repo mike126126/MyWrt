@@ -377,7 +377,9 @@ test('Root worker yields to another theme and does not intercept native navigati
   }
 })
 
-test('Offline cold start keeps the app; reconnect requires real authentication, never a stored token', async ({ context, page }) => {
+for (const size of [{width:390,height:844},{width:820,height:1180},{width:1440,height:900}]) {
+test('Offline cold start, reconnect and credential boundary '+size.width+'x'+size.height, async ({ context, page }) => {
+  await page.setViewportSize(size)
   let loginCount = 0
   let rpcCount = 0
   await context.route('**/ubus', async (route) => {
@@ -408,6 +410,7 @@ test('Offline cold start keeps the app; reconnect requires real authentication, 
   await expect(page.getByText('离线 · 无法连接路由器。', { exact: false })).toBeVisible()
   await page.close()
   const cold = await context.newPage()
+  await cold.setViewportSize(size)
   const before = rpcCount
   await cold.goto(prodUrl + '/#/devices', { waitUntil: 'domcontentloaded' })
   await expect(cold.getByRole('heading', { name: '设备管理', exact: true })).toBeVisible()
@@ -451,6 +454,7 @@ test('Offline cold start keeps the app; reconnect requires real authentication, 
   expect(await cold.evaluate(() => Object.entries(localStorage))).toEqual([])
   await cold.close()
 })
+}
 
 test('Unresponsive router root has a bounded local-shell fallback', async ({ page }) => {
   await page.goto(prodUrl + '/', { waitUntil: 'networkidle' })

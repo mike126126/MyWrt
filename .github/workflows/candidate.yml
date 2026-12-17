@@ -74,8 +74,9 @@ jobs:
           node scripts/tests/test-theme-contract.cjs
       - name: Native uHTTPd and UCI root lifecycle test
         run: |
-          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev
+          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev nftables iproute2 iputils-ping
           bash scripts/tests/test-native-root.sh
+          sudo sh scripts/tests/test-isolation-kernel.sh
       - name: Download and verify OpenWrt SDK
         run: |
           mkdir -p /tmp/openwrt-sdk

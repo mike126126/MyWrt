@@ -59,7 +59,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
     </div>
     <template v-else>
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
-      <label v-if="v6||wan||lan||routes||mode==='fastnat'||mode==='acl'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
+      <label v-if="v6||wan||lan||routes||mode==='fastnat'||mode==='acl'||mode==='firewall'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
       <template v-if="v6">
         <p class="sub">仅调整已有静态 LAN 的 IPv6 分配长度及 DHCPv6 WAN 的请求前缀；同时支持标准 DHCPv6 地址请求与 IPv6 DNS，不创建接口、不保证 ISP 分配结果。</p>
         <label>LAN 分配长度<select v-model="lp" :disabled="busy||!v6.lanSupported||!v6.canWrite"><option value="">请选择</option><option v-for="n in ['0','48','56','60','64']" :key="n" :value="n">{{ n }}</option></select></label>
@@ -108,7 +108,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
           <button class="primary" :disabled="busy||!ack||!fw.canWrite" @click="perform(()=>api.routing.offload(false))">临时关闭流量卸载</button>
         </template>
         <template v-else-if="mode==='firewall'">
-          <div v-for="z in fw.zones" :key="z.section" class="entry"><b>{{ z.name||z.section }}</b><div>{{ z.networks.join(', ') }}</div><small>入站 {{ z.input||'默认' }} · 出站 {{ z.output||'默认' }} · 转发 {{ z.forward||'默认' }} · NAT {{ z.masq||'默认' }}</small></div>
+          <div v-for="z in fw.zones" :key="z.section" class="entry"><b>{{ z.name||z.section }}</b><div>{{ z.networks.join(', ') }}</div><small>入站 {{ z.input||'默认' }} · 出站 {{ z.output||'默认' }} · 转发 {{ z.forward||'默认' }} · NAT {{ z.masq||'默认' }}</small><div v-if="fw.canZone&&z.canForward" class="row"><button v-if="z.forward!=='REJECT'" class="pill" :disabled="busy||!ack" @click="perform(()=>api.routing.setZoneForward(z.section,z.forward,'REJECT'))">默认转发拒绝</button><button v-if="z.forward!=='DROP'" class="pill" :disabled="busy||!ack" @click="perform(()=>api.routing.setZoneForward(z.section,z.forward,'DROP'))">默认转发丢弃</button></div></div><p class="sub">只调整标准 LAN/guest 区域的默认转发至拒绝或丢弃，不改变入站、出站、NAT 和明确放行规则；不等同于全面隔离。</p>
         </template>
         <template v-else>
           <p class="sub">实际 UCI 通信规则配置，最多 300 项，不等同于运行中的 nftables 规则。</p>

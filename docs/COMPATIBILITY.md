@@ -22,3 +22,7 @@ MyWrt 启动时通过 `api.capabilities.detect()` 检测实际运行环境：
 ## 4. 统一功能状态
 `available` | `unavailable` | `not-installed` | `not-implemented` | `permission-denied` | `offline` | `error`。
 所有未接入的功能在界面中明确标示状态与目标版本，严禁伪装成功。
+
+## test.8 交付限制
+
+APK 构建目标为 OpenWrt 25.12.6 rockchip/armv8 aarch64_generic；不将历史 IPK 读取支持视为 IPK 安装包支持。FanchmWrt 和 ImmortalWrt 必须分别确认 ABI、包管理器、LuCI 主题 API 及插件 RPC。答题原生入口仅显示实际探测到的安全菜单路径，未知协议不猜测。PWA 三端尺寸自动化测试不等于真实 Safari/iOS/Android 安装验收。高级无线和复杂网络的未专用能力明确保留原生页面。

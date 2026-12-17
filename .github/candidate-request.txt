@@ -26,3 +26,4 @@ build-only; no publication; refreshed after work mode and access controls
 Consolidated integration candidate: firewall isolation, LAN migration, Nikki headers, full supported lifecycle.
 # integrated non-DFS 5 GHz and disabled feed deletion
 # final native exam menu and roaming helper integration
+# consolidated network policy, cross-device PWA and release gates

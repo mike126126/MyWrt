@@ -84,8 +84,9 @@ jobs:
           node scripts/tests/test-theme-contract.cjs
       - name: Native uHTTPd and UCI root lifecycle test
         run: |
-          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev
+          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev nftables iproute2 iputils-ping
           bash scripts/tests/test-native-root.sh
+          sudo sh scripts/tests/test-isolation-kernel.sh
       - name: Download and verify OpenWrt SDK
         run: |
           mkdir -p /tmp/openwrt-sdk
@@ -102,6 +103,12 @@ jobs:
       - name: Verify test.6 updater accepts the new APKs
         if: env.MYWRT_SEMVER == '0.1.0-alpha.1-test.7'
         run: bash scripts/tests/test-upgrade-from-test6.sh
+      - name: Verify test.6 and test.7 updater compatibility for test.8
+        if: env.MYWRT_SEMVER == '0.1.0-alpha.1-test.8'
+        run: |
+          bash scripts/tests/test-upgrade-from-test6.sh
+          bash scripts/tests/test-upgrade-from-test7.sh
+          cd dist/packages && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: mywrt-release-assets
