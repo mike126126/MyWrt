@@ -1,8 +1,8 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
-import {configPermissions,exactDeltas,uciValues,type UciTransaction,type UciSection,type UciPlan} from './uci-transaction'
-import {parseLanSubnet,ipv4Dns,validPool} from './network-config'
-import {parseLeaseCandidates} from './reservations'
+import {configPermissions,exactDeltas,uciValues,type UciTransaction,type UciSection,type UciPlan,type UciBatchEdit,scalarBatchPlan} from './uci-transaction'
+import {parseLanSubnet,ipv4Dns,validPool,parseForward} from './network-config'
+import {parseLeaseCandidates,parseReservations} from './reservations'
 import {validFwxMac} from './fwx-control'
 export type RoutingMode='ipv6'|'route'|'firewall'|'acl'|'fastnat'|'wan'|'lan'
 const str=(v:unknown)=>typeof v==='string'?v:''
@@ -27,6 +27,12 @@ export function subnetReferences(value:unknown,subnet:NonNullable<ReturnType<typ
     if(n!==null&&n>=subnet.base&&n<subnet.base+subnet.size)return true
   }
   return false
+}
+export function mapSubnetHost(value:string,old:NonNullable<ReturnType<typeof parseLanSubnet>>,next:NonNullable<ReturnType<typeof parseLanSubnet>>){
+  const ip=number(value)
+  if(ip===null||ip<=old.base||ip>=old.base+old.size-1||ip===old.gateway)return null
+  const mapped=next.base+ip-old.base
+  return mapped>next.base&&mapped<next.base+next.size-1&&mapped!==next.gateway?toIp(mapped):null
 }
 function privateSubnet(sub:NonNullable<ReturnType<typeof parseLanSubnet>>){
   return [[167772160,16777216],[2886729728,1048576],[3232235520,65536]].some(([base,size])=>sub.base>=base!&&sub.base+sub.size<=base!+size!)
@@ -111,12 +117,30 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
     const firewall=await read('firewall')
     const reservations=Object.values(x.dhcp).filter(s=>s['.type']==='host'&&s.ip!==undefined).length
     const routes=Object.values(x.network).filter(s=>s['.type']==='route'||s['.type']==='route6').length
+    const edits:UciBatchEdit[]=[],mapped=new Map<string,string>(),mappedSections=new Set<string>(),seen=new Set<string>()
+    const reservationsRows=parseReservations({values:x.dhcp})
+    for(const r of reservationsRows){
+      if(!r.managed||!r.ip)continue
+      const ip=mapSubnetHost(r.ip,x.sub,next)
+      if(!ip||seen.has(ip)){blockers.push('静态保留目标地址冲突或无法保留主机偏移');continue}
+      seen.add(ip);mapped.set(r.ip,ip);mappedSections.add('dhcp/'+r.section)
+      if(ip!==r.ip)edits.push({config:'dhcp',section:r.section,type:'host',before:{ip:r.ip},values:{ip}})
+    }
+    for(const [section,s] of Object.entries(firewall)){
+      const f=parseForward(section,s),ip=mapped.get(f.ip)
+      if(!f.managed||!ip)continue
+      mappedSections.add('firewall/'+section)
+      if(ip!==f.ip)edits.push({config:'firewall',section,type:'redirect',before:{dest_ip:f.ip},values:{dest_ip:ip}})
+    }
     const dependencies=[
       ...Object.entries(x.network).filter(([k,s])=>k!=='lan'&&(subnetReferences(s,x.sub)||s['.type']==='route'&&s.interface==='lan')).map(([k])=>'network/'+k),
       ...Object.entries(x.dhcp).filter(([,s])=>subnetReferences(s,x.sub)).map(([k])=>'dhcp/'+k),
       ...Object.entries(firewall).filter(([,s])=>subnetReferences(s,x.sub)).map(([k])=>'firewall/'+k)
     ]
-    if(dependencies.length||reservations||routes)blockers.push('存在静态保留、路由或旧子网配置引用，不能自动迁移')
+    const unresolved=dependencies.filter(p=>!mappedSections.has(p))
+    if(unresolved.length||reservations!==reservationsRows.filter(r=>mappedSections.has('dhcp/'+r.section)).length||routes)blockers.push('存在未知静态保留、路由或旧子网配置引用，不能自动迁移')
+    if(edits.length>63)blockers.push('依赖迁移条目超出安全上限')
+    if(!validPool(next,Number(x.pool.start),Number(x.pool.limit),[...mapped.values()]))blockers.push('目标 DHCP 地址池与迁移保留冲突')
     const pkg=await client.callRead<{packages?:{name?:string}[]}>('mywrt','packages')
     if(!Array.isArray(pkg.packages)||pkg.packages.some(p=>typeof p.name==='string'&&/^(nikki|mihomo|tailscale|fwx|open-app-filter|luci-app-(nikki|tailscale|oaf|fwx|openclash|passwall|sing-box))/.test(p.name)))blockers.push('存在网络代理、VPN 或行为管理插件，需原生迁移并核对依赖')
     const host=typeof location==='undefined'?'':location.hostname
@@ -124,7 +148,7 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
     if(!stable)blockers.push('须从其他不变的接口 IPv4 地址直接管理，以便确认回滚')
     const hints=await client.callRead<Record<string,{ipaddrs?:unknown}>>('luci-rpc','getHostHints')
     if(!hints||typeof hints!=='object'||Array.isArray(hints)||Object.values(hints).some(h=>Array.isArray(h?.ipaddrs)&&h.ipaddrs.includes(address)))blockers.push('新管理地址已被设备使用或无法核对')
-    return {x,next,mask,same,conflicting:[...new Set(conflicting)],reservations,routes,dependencies,blockers,stable}
+    return {x,next,mask,same,conflicting:[...new Set(conflicting)],reservations,routes,dependencies,blockers,stable,edits}
   }
   return {
     async lan(){
@@ -133,13 +157,18 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
     },
     async lanMigrationCheck(address:string,prefix:number){
       const m=await migrationContext(address,prefix)
-      return {subnet:toIp(m.next.base)+'/'+prefix,same:m.same,conflicting:m.conflicting,reservations:m.reservations,routes:m.routes,leases:m.x.leases.length,poolFits:validPool(m.next,Number(m.x.pool.start),Number(m.x.pool.limit),[]),dependencies:m.dependencies.slice(0,100),blockers:m.blockers,canApply:!m.same&&!m.blockers.length&&await configPermissions(client,'network',['set'])}
+      return {subnet:toIp(m.next.base)+'/'+prefix,same:m.same,conflicting:m.conflicting,reservations:m.reservations,routes:m.routes,leases:m.x.leases.length,poolFits:validPool(m.next,Number(m.x.pool.start),Number(m.x.pool.limit),[]),dependencies:m.dependencies.slice(0,100),blockers:m.blockers,changes:m.edits.map(e=>({section:e.config+'/'+e.section,before:Object.values(e.before)[0],after:Object.values(e.values)[0]})),canApply:!m.same&&!m.blockers.length&&await configPermissions(client,'network',['set'])&&(await Promise.all([...new Set(m.edits.map(e=>e.config))].map(config=>configPermissions(client,config,['set'])))).every(Boolean)}
     },
-    async migrateLan(beforeAddress:string,beforePrefix:number,address:string,prefix:number){
+    async migrateLan(beforeAddress:string,beforePrefix:number,address:string,prefix:number,reviewed:{section:string;before?:string;after?:string}[]=[]){
       return tx.run(async()=>{
         const m=await migrationContext(address,prefix)
         if(m.x.sub.address!==beforeAddress||m.x.sub.prefix!==beforePrefix||m.same||m.blockers.length)throw new ApiError('unsupported','迁移预检未通过或配置已变化，使用原生迁移')
-        return scalarPlan('network','lan',m.x.s,{ipaddr:address,netmask:m.mask},'LAN 子网迁移 '+address+'/'+prefix)
+        const changes=m.edits.map(e=>({section:e.config+'/'+e.section,before:Object.values(e.before)[0],after:Object.values(e.values)[0]}))
+        if(JSON.stringify(changes)!==JSON.stringify(reviewed))throw new ApiError('invalid','迁移依赖已变化，请重新预检')
+        if(!m.edits.length)return scalarPlan('network','lan',m.x.s,{ipaddr:address,netmask:m.mask},'LAN 子网迁移 '+address+'/'+prefix)
+        const before:Record<string,string>={},values:Record<string,string>={}
+        for(const [k,v] of Object.entries({ipaddr:address,netmask:m.mask})){if(m.x.s[k]!==v){before[k]=String(m.x.s[k]);values[k]=v}}
+        return scalarBatchPlan([{config:'network',section:'lan',type:'interface',before,values},...m.edits],'LAN 及已识别依赖迁移 '+address+'/'+prefix)
       })
     },
     async setLan(beforeAddress:string,beforePrefix:number,address:string,prefix:number){

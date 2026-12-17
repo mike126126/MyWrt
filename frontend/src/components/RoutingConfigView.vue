@@ -82,12 +82,12 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <p v-if="!wan.supported" class="sub">当前 WAN 不符合专用编辑条件，使用原生管理页面。</p>
       </template>
       <template v-if="lan">
-        <p class="sub">仅允许在原子网内修改管理 IP，避开 DHCP 地址池、静态保留及已知设备。必须从不会随本次操作改变的管理入口确认；若失联等待原生回滚。简单无依赖的私有网段迁移可在下方预检后应用；复杂拓扑与代理插件使用原生迁移。</p>
+        <p class="sub">仅允许在原子网内修改管理 IP，避开 DHCP 地址池、静态保留及已知设备。必须从不会随本次操作改变的管理入口确认；若失联等待原生回滚。简单无依赖的私有网段迁移可在下方预检后应用；可迁移明确识别的 MyWrt 静态保留及其端口转发；复杂拓扑与代理插件使用原生迁移。</p>
         <label>管理 IPv4<input v-model="address"></label>
         <p>当前前缀 /{{ lan.prefix }}</p>
         <label>迁移预检前缀<input v-model.number="migrationPrefix" type="number" min="16" max="30" :disabled="busy"></label>
         <button class="pill" :disabled="busy||!address" @click="checkMigration">检查目标子网（只读）</button>
-        <div v-if="migration" class="entry"><b>{{ migration.subnet }}</b><div>冲突或无法核对的接口：{{ migration.conflicting.join(', ')||'未发现' }}</div><div>静态保留 {{ migration.reservations }} · 路由 {{ migration.routes }} · 当前租约 {{ migration.leases }}</div><div>原 DHCP 地址池偏移：{{ migration.poolFits?'适配目标范围':'不适配' }}</div><p class="sub">已知依赖：{{ migration.dependencies.join(', ')||'未发现' }}</p><p v-for="b in migration.blockers" :key="b" class="sub">{{ b }}</p><p class="sub">迁移会使旧租约及静态客户端失效，请提前备份并准备终端重新获取地址。未知外部依赖需管理员核对。</p><button v-if="migration.canApply" class="primary" :disabled="busy||!ack||checkedAddress!==address||checkedPrefix!==migrationPrefix" @click="perform(()=>api.routing.migrateLan(lan!.address,lan!.prefix,address,migrationPrefix),'临时迁移 LAN，请从不变接口核对并确认')">临时迁移目标网段</button></div>
+        <div v-if="migration" class="entry"><b>{{ migration.subnet }}</b><div>冲突或无法核对的接口：{{ migration.conflicting.join(', ')||'未发现' }}</div><div>静态保留 {{ migration.reservations }} · 路由 {{ migration.routes }} · 当前租约 {{ migration.leases }}</div><div>原 DHCP 地址池偏移：{{ migration.poolFits?'适配目标范围':'不适配' }}</div><p class="sub">已知依赖：{{ migration.dependencies.join(', ')||'未发现' }}</p><div v-for="c in migration.changes" :key="c.section" class="line"><b>{{ c.section }}</b><div>{{ c.before }} → {{ c.after }}</div></div><p v-for="b in migration.blockers" :key="b" class="sub">{{ b }}</p><p class="sub">迁移会使旧租约及静态客户端失效，请提前备份并准备终端重新获取地址。未知外部依赖需管理员核对。</p><button v-if="migration.canApply" class="primary" :disabled="busy||!ack||checkedAddress!==address||checkedPrefix!==migrationPrefix" @click="perform(()=>api.routing.migrateLan(lan!.address,lan!.prefix,address,migrationPrefix,migration!.changes),'临时迁移 LAN，请从不变接口核对并确认')">临时迁移目标网段</button></div>
         <button class="primary" :disabled="busy||!ack||!lan.canWrite||address===lan.address||migrationPrefix!==lan.prefix" @click="perform(()=>api.routing.setLan(lan!.address,lan!.prefix,address,lanPrefix))">临时应用管理地址</button>
       </template>
       <template v-if="routes">

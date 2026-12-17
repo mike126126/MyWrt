@@ -1,3 +1,4 @@
+import {createUciTransaction,scalarBatchPlan,exactBatch,type UciBatchEdit} from '@/api/uci-transaction'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '@/api/client'
 import type { Transport } from '@/api/transport'
@@ -63,4 +64,29 @@ describe('native DHCP reservation transaction', () => {
     expect(calls.filter(c=>c.method==='revert')).toHaveLength(1)
     expect(calls.some(c=>c.method==='confirm')).toBe(false)
   })
+})
+
+it('stages cross-config scalar migration under one rollback-protected apply',async()=>{
+ const edits:UciBatchEdit[]=[{config:'network',section:'lan',type:'interface',before:{ipaddr:'192.168.88.1'},values:{ipaddr:'192.168.90.1'}},{config:'dhcp',section:'host',type:'host',before:{ip:'192.168.88.20'},values:{ip:'192.168.90.20'}}]
+ const calls:string[]=[],staged:Record<string,unknown[][]>={};let applied=false
+ const call=vi.fn(async(_sid:string,obj:string,method:string,args?:Record<string,unknown>)=>{
+  calls.push(method)
+  if(obj==='session'&&method==='login')return {ubus_rpc_session:'sid-batch',expires:1800}
+  if(obj==='session'&&method==='access')return {access:true}
+  if(obj==='mywrt.update')return {ok:true,state:'idle'}
+  if(method==='changes')return {changes:applied?{}:staged}
+  if(method==='get'){const e=edits.find(e=>e.config===args?.config)!;return {values:{[e.section]:{'.type':e.type,...(applied?e.values:e.before)}}}}
+  if(method==='set'){const e=edits.find(e=>e.config===args?.config)!;staged[e.config]=Object.entries(e.values).map(([k,v])=>['set',e.section,k,v])}
+  if(method==='apply')applied=true
+  if(method==='rollback')applied=false
+  if(method==='revert')delete staged[String(args?.config)]
+  return {}
+ })
+ const client=new ApiClient({kind:'router',call:call as Transport['call']});await client.login('root','test')
+ const tx=createUciTransaction(client);await tx.run(async()=>scalarBatchPlan(edits,'migration'))
+ expect(calls.filter(c=>c==='apply')).toHaveLength(1)
+ expect(calls.filter(c=>c==='set')).toHaveLength(2)
+ await tx.finish(false)
+ expect(calls.filter(c=>c==='revert')).toHaveLength(2)
+ expect(exactBatch({changes:{...staged,firewall:[['set','bad','target','ACCEPT']]}},edits)).toBe(false)
 })

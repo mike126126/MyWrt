@@ -116,7 +116,7 @@ export function portConflict(sections:Record<string,UciSection>,proto:'tcp'|'udp
 function forwardValues(proto:'tcp'|'udp',external:number,ip:string,internal:number):Record<string,string>{
   return {name:'MyWrt '+proto.toUpperCase()+' '+external,src:'wan',dest:'lan',family:'ipv4',proto,src_dport:String(external),dest_ip:ip,dest_port:String(internal),target:'DNAT'}
 }
-function parseForward(section:string,s:UciSection){
+export function parseForward(section:string,s:UciSection){
   const proto=s.proto,external=Number(s.src_dport),internal=Number(s.dest_port),ip=String(s.dest_ip??'')
   const managed=s['.type']==='redirect'&&(proto==='tcp'||proto==='udp')&&isPort(external)&&external>=1024&&isPort(internal)&&ipv4Dns(ip)&&
     section==='mywrt_dnat_'+proto+'_'+external&&sameFields(fields(s),forwardValues(proto,external,ip,internal))

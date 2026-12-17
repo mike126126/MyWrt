@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {ipv4Network,validWanStatic,ipv6DnsList,subnetReferences,zoneForwardChoice} from '@/api/routing-config'
+import {ipv4Network,validWanStatic,ipv6DnsList,subnetReferences,zoneForwardChoice,mapSubnetHost} from '@/api/routing-config'
 import {parseLanSubnet} from '@/api/network-config'
 describe('Guarded routing settings',()=>{
   it('requires aligned nondefault network targets',()=>{
@@ -32,4 +32,10 @@ it('limits zone policy edits to explicitly configured single LAN or guest zones'
  expect(zoneForwardChoice({...zone,network:['lan','vpn']},'lan')).toBe(false)
  expect(zoneForwardChoice({...zone,name:'wan',network:['wan']},'wan')).toBe(false)
  expect(zoneForwardChoice({...zone,forward:'unknown'},'lan')).toBe(false)
+})
+
+it('maps recognized host offsets without mapping router or broadcast addresses',()=>{
+ const old=parseLanSubnet({'.type':'interface',proto:'static',ipaddr:'192.168.88.1',netmask:'255.255.255.0'})!,next=parseLanSubnet({'.type':'interface',proto:'static',ipaddr:'192.168.90.1',netmask:'255.255.255.0'})!
+ expect(mapSubnetHost('192.168.88.20',old,next)).toBe('192.168.90.20')
+ for(const v of ['192.168.88.1','192.168.88.0','192.168.88.255','192.168.99.1'])expect(mapSubnetHost(v,old,next)).toBeNull()
 })
