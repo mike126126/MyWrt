@@ -6,7 +6,7 @@ import {ApiError,describeError} from '@/api/errors'
 import type {FwxMode} from '@/api/fwx-control'
 const props=defineProps<{mode:FwxMode;deviceMac?:string}>()
 const auth=useAuthStore()
-const black=ref<Awaited<ReturnType<typeof api.fwx.blacklist>>|null>(null),white=ref<string[]|null>(null),setting=ref<Awaited<ReturnType<typeof api.fwx.setting>>|null>(null)
+const black=ref<Awaited<ReturnType<typeof api.fwx.blacklist>>|null>(null),white=ref<Awaited<ReturnType<typeof api.fwxNative.whitelist>>|null>(null),setting=ref<Awaited<ReturnType<typeof api.fwx.setting>>|null>(null)
 const busy=ref(false),error=ref(''),message=ref(''),mac=ref(''),ack=ref(false)
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
@@ -22,7 +22,7 @@ async function refresh(){
   busy.value=true;error.value='';clear()
   try{
     if(props.mode==='black'){const r=await api.fwx.blacklist();if(active&&auth.canManage){black.value=r;mac.value=candidates.value[0]?.mac??''}}
-    else if(props.mode==='macwhite'||props.mode==='appwhite'||props.mode==='recordwhite'){const r=await api.fwx.whitelist(props.mode);if(active&&auth.canManage)white.value=r}
+    else if(props.mode==='macwhite'||props.mode==='appwhite'||props.mode==='recordwhite'){const r=await api.fwxNative.whitelist(props.mode);if(active&&auth.canManage){white.value=r;mac.value=r.candidates.find(d=>!r.macs.some(m=>m.toUpperCase()===d.mac))?.mac??''}}
     else {const r=await api.fwx.setting(props.mode);if(active&&auth.canManage)setting.value=r}
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active)busy.value=false}
@@ -38,6 +38,11 @@ function change(m:string,remove:boolean){
   const snapshot=black.value
   if(!snapshot||!ack.value)return
   void perform(()=>api.fwx.changeBlacklist(snapshot.macs,m,remove),'临时配置已应用，请在目标设备验证实际限制后确认。')
+}
+function changeWhite(m:string,remove:boolean){
+  const r=white.value,mode=props.mode
+  if(!r||!ack.value||!(mode==='macwhite'||mode==='appwhite'||mode==='recordwhite'))return
+  void perform(()=>api.fwxNative.changeWhite(mode,r.macs,m,remove),'已核对原生白名单，实际生效仍需验证。')
 }
 function toggle(){
   const snapshot=setting.value
@@ -76,9 +81,12 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <button class="primary" :disabled="busy||!ack||!mac||!black.canWrite||!black.enabled" @click="change(mac,false)">临时加入黑名单</button>
       </template>
       <template v-if="isWhite&&white">
-        <p class="sub">已读取的白名单配置。修改使用插件原生管理流程以触发其专用重载。</p>
-        <div v-for="m in white" :key="m" class="line">{{ m }}</div>
-        <p v-if="!white.length" class="sub">未识别到白名单 MAC 记录。</p>
+        <p class="sub">使用插件原生白名单接口触发重载。直接提交，无 UCI 自动回滚。</p>
+        <label class="row"><input v-model="ack" type="checkbox">确认白名单例外可能改变设备过滤或记录行为</label>
+        <div v-for="m in white.macs" :key="m" class="row between line">{{ m }}<button class="pill" :disabled="busy||!ack||!white.canWrite" @click="changeWhite(m,true)">移除</button></div>
+        <p v-if="!white.macs.length" class="sub">白名单为空。</p>
+        <label>设备<select v-model="mac"><option value="">请选择</option><option v-for="d in white.candidates.filter(d=>!white!.macs.some(m=>m.toUpperCase()===d.mac))" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option></select></label>
+        <button class="primary" :disabled="busy||!ack||!white.canWrite||!mac" @click="changeWhite(mac,false)">加入白名单</button>
       </template>
       <template v-if="setting">
         <p>当前配置：{{ setting.enabled?'开启':'关闭' }}</p>

@@ -13,6 +13,7 @@ import LocalSettingsView from './LocalSettingsView.vue'
 import WirelessConfigView from './WirelessConfigView.vue'
 import AdvancedStatusView from './AdvancedStatusView.vue'
 import FwxControlView from './FwxControlView.vue'
+import FwxRulesView from './FwxRulesView.vue'
 import RoutingConfigView from './RoutingConfigView.vue'
 import MaintenanceView from './MaintenanceView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
@@ -299,6 +300,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <NetworkConfigView v-if="blackControl==='wan'" mode="black" />
           <FwxControlView v-else mode="black" />
         </template>
+        <FwxRulesView v-else-if="activeFeature.id === 'appfilter'" />
         <FwxControlView v-else-if="activeFeature.id === 'macwhite' || activeFeature.id === 'appwhite' || activeFeature.id === 'recordwhite' || activeFeature.id === 'macsettings' || activeFeature.id === 'appadv' || activeFeature.id === 'record'" :key="activeFeature.id" :mode="activeFeature.id" />
         <NetworkConfigView v-else-if="activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
 

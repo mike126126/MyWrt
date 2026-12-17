@@ -126,10 +126,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(1, '家长控制', 12, 2, [
     ['black', '上网黑名单', '标准 WAN 转发限制及 FWX 原生黑名单', 'configuration', 'available'],
     ['mac', 'MAC 过滤规则', '每日 UTC 时段 WAN 转发限制', 'configuration', 'available'],
-    ['macwhite', 'MAC 过滤白名单', '读取 FWX 白名单配置', 'configuration', 'available'],
+    ['macwhite', 'MAC 过滤白名单', 'FWX 白名单增删', 'configuration', 'available'],
     ['macsettings', 'MAC 过滤设置', '原生 FWX 全局过滤开关', 'configuration', 'available'],
-    ['appfilter', '应用过滤规则', '按设备、应用和时间段限制使用', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
-    ['appwhite', '应用过滤白名单', '读取 FWX 应用白名单配置', 'configuration', 'available'],
+    ['appfilter', '应用过滤规则', 'FWX 原生单时段规则增删改', 'configuration', 'available'],
+    ['appwhite', '应用过滤白名单', 'FWX 应用白名单增删', 'configuration', 'available'],
     ['appadv', '应用过滤设置', '原生 FWX 应用过滤开关', 'configuration', 'available'],
   ]),
   buildGroup(1, '终端与记录', 8, 1, [
@@ -137,7 +137,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['history', '上下线记录', '按终端查看接入与离线时间', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
     ['visits', '应用记录', '实时活动与历史访问', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
     ['record', '上网记录设置', '原生 FWX 记录开关', 'configuration', 'available'],
-    ['recordwhite', '记录白名单', '读取 FWX 记录白名单配置', 'configuration', 'available'],
+    ['recordwhite', '记录白名单', 'FWX 记录白名单增删', 'configuration', 'available'],
   ]),
   buildGroup(1, '答题上网', 10, 3, [
     ['exam', '答题规则', '选择终端、题库和奖励上网时长', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
