@@ -33,7 +33,7 @@ export function routePrefs(raw:unknown){
 }
 export function lanRouteArgs(current:string[],lan:string,enable:boolean){
   if(!ipv4Network(lan)||typeof enable!=='boolean'||current.includes(lan)===enable)throw new ApiError('invalid','LAN 路由无效或没有变化')
-  const defaults=current.filter(r=>r==='0.0.0.0/0'||r==='::/0')
+  const defaults:string[]=current.filter(r=>r==='0.0.0.0/0'||r==='::/0')
   const other=current.filter(r=>!defaults.includes(r)&&r!==lan)
   if(other.length||!(defaults.length===0||defaults.length===2))throw new ApiError('unsupported','存在其他子网或非标准出口广告，保留原生编辑')
   return ['set','--advertise-routes='+(enable?lan:''),'--advertise-exit-node='+String(defaults.length===2)]
@@ -97,7 +97,7 @@ export function createTailnetApi(client:ApiClient,tx:UciTransaction){
     const lan=parseLanSubnet(uciValues(await client.callRead('uci','get',{config:'network',type:'interface'})).lan)
     const ip=(v:number)=>[24,16,8,0].map(n=>Math.floor(v/2**n)%256).join('.')
     const subnet=lan?ip(lan.base)+'/'+lan.prefix:''
-    const defaults=prefs.routes.filter(r=>r==='0.0.0.0/0'||r==='::/0')
+    const defaults:string[]=prefs.routes.filter(r=>r==='0.0.0.0/0'||r==='::/0')
     return {...prefs,subnet,advertised:!!subnet&&prefs.routes.includes(subnet),canAdvertise:!!subnet&&prefs.routes.every(r=>r===subnet||defaults.includes(r))&&(defaults.length===0||defaults.length===2)}
   }
   return {

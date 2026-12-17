@@ -8,3 +8,4 @@ build-only; no publication; refreshed after work mode and access controls
 # final archive tree validation and consolidated acceptance checklist
 # integrated subnet routing and existing cron rescheduling
 # integrated management listeners and subnet migration preflight
+# fix default-route literal type narrowing
