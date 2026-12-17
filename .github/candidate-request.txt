@@ -23,3 +23,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated FWX online feature workflow and runtime firewall confirmation
 # correct literal shell snippet insertion
 # integrated guarded LAN migration and kernel isolation test
+Consolidated integration candidate: firewall isolation, LAN migration, Nikki headers, full supported lifecycle.
