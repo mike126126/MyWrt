@@ -26,7 +26,8 @@ const auth = useAuthStore()
 
 const pkgSearch = ref('')
 const deviceControl = ref<'reservation'|'black'>('reservation')
-watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation' })
+const dhcpControl=ref<'lease'|'domains'>('lease')
+watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease' })
 const appVersion = __APP_VERSION__
 const gitRevision = __GIT_REVISION__
 
@@ -345,8 +346,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div class="banner" style="margin-top: 12px">
             <span>地址池仍由原生管理；下方支持 LAN DHCP 租期配置。</span>
           </div>
-          <div class="entry"><NetworkConfigView mode="dhcp" /></div>
-          <div class="entry"><LocalSettingsView mode="domains" /></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button :class="['pill',{on:dhcpControl==='lease'}]" @click="dhcpControl='lease'">租期设置</button>
+            <button :class="['pill',{on:dhcpControl==='domains'}]" @click="dhcpControl='domains'">自定义 DNS</button>
+          </div>
+          <NetworkConfigView v-if="dhcpControl==='lease'" mode="dhcp" />
+          <LocalSettingsView v-else mode="domains" />
         </template>
 
         <!-- Wireless readonly -->

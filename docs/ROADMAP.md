@@ -53,3 +53,5 @@
 - 新增 MyWrt 专用 dnsmasq IPv4 域名记录新增/移除（DHCP 页面），现有 NTP 服务器列表配置及启动项只读列表。复用原生 ACL/精确 delta/确认回滚；不改 Nikki DNS，其他 DNS 来源仍需核对；不修改系统时钟、启动项状态或 NTP 开关。
 
 - 网络诊断专用页面复用现有 LuCI file.exec ACL、固定二进制/参数、单次明确触发，无通用执行接口及自动外网探测。Harbor 支持 /mnt 下 ≤64 KiB 普通文件原生 ACL 下载；文件写入仍未开放。
+
+- 插件专用只读配置面板：依据上游 Nikki `nikki/files/nikki.conf` 与 LuCI `nikki/proxy.js` 结构展示 DNS/代理选项及 LAN 控制规则；FWX/OpenAppFilter 根据上游 fwx.config 展示应用过滤/MAC 过滤/记录开关。仅调用现有 ACL 下有限类型的 UCI 读取，不显示订阅、密钥或完整配置。不宣称规则生效，不自动修改代理。Tailscale 深度配置仍待专项开发。

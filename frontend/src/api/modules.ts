@@ -6,6 +6,7 @@ import { createAccountingApi } from './accounting'
 import { createFilesApi } from './router-files'
 import { createLocalSettingsApi } from './local-settings'
 import { createProbeApi } from './probes'
+import { createPluginConfigApi } from './plugin-config'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -516,6 +517,7 @@ export function createApiModules(client: ApiClient) {
     accounting: createAccountingApi(client),
     files: createFilesApi(client),
     applications,
+    pluginConfig: createPluginConfigApi(client),
     packages,
     diagnostics,
     probes: createProbeApi(client),
