@@ -11,7 +11,7 @@ describe('Bounded native maintenance',()=>{
     expect(speedResult({end:{sum_sent:{bits_per_second:100,bytes:10,seconds:1},sum_received:{bits_per_second:80,bytes:10,seconds:1}}})).toMatchObject({sentBps:100,receivedBps:80})
     expect(()=>speedResult({error:'failed'})).toThrow()
     const result=cronOverview('# comment\n0 3 * * * /bin/something secret\n@reboot /bin/secret')
-    expect(result).toEqual([{line:2,schedule:'0 3 * * *',recognized:true},{line:3,schedule:'非标准任务或环境设置',recognized:false}])
+    expect(result).toEqual([{line:2,schedule:'0 3 * * *',recognized:true,editable:{minute:0,hour:3,days:[0,1,2,3,4,5,6]}},{line:3,schedule:'非标准任务或环境设置',recognized:false,editable:null}])
     expect(JSON.stringify(result)).not.toContain('secret')
   })
 })
