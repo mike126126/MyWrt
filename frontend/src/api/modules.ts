@@ -536,7 +536,7 @@ export function createApiModules(client: ApiClient) {
     maintenance: createMaintenanceApi(client,transaction),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
-    tailnet: createTailnetApi(client),
+    tailnet: createTailnetApi(client,transaction),
     restore: createRestoreApi(client,transaction),
     packages,
     diagnostics,

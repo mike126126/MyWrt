@@ -5,8 +5,8 @@ import type { SessionInfo } from '@/types/models'
 export type UciSection = Record<string, unknown>
 export type UciDelta = unknown[]
 export interface UciPlan {
-  config: 'dhcp' | 'firewall' | 'network' | 'system' | 'nikki' | 'wireless' | 'fwx' | 'mac_blacklist'
-  verifyType?: 'lan_access_control' | 'wifi-iface' | 'macfilter' | 'appfilter' | 'record' | 'wifi-device'
+  config: 'dhcp' | 'firewall' | 'network' | 'system' | 'nikki' | 'wireless' | 'fwx' | 'mac_blacklist' | 'tailscale'
+  verifyType?: 'lan_access_control' | 'wifi-iface' | 'macfilter' | 'appfilter' | 'record' | 'wifi-device' | 'settings'
   method: 'add' | 'delete' | 'set'
   args: Record<string, unknown>
   label: string

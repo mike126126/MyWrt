@@ -89,3 +89,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - WAN 专用配置新增已检测 ppp-mod-pppoe 的 PPPoE 拨号凭据更新（只输入新值）；LAN 新增原子网管理 IP 临时修改，拒绝旧地址直连、DHCP/保留/已知地址冲突及跨子网迁移，必须从稳定入口确认。运行时网络/拨号及回滚仍需真机验证。
 
 - 计划任务专用新增每日 vnStat/nlbwmon 重载任务（保留其他 crontab 字节、校验原生读取与重载）；不提供任意命令。通信规则新增指定设备 LAN→WAN TCP/UDP 目的端口拒绝及 MyWrt 规则移除，原生 UCI 事务，实际代理/防火墙效果待实机。
+
+- Tailscale 标准本机设置支持 UDP 端口、nftables/iptables、日志开关编辑及独立服务重启。依据 OpenWrt init 实现，保存配置不等于生效，须用户从备用管理连接明确触发服务重启；不改变账号认证、路由广告及出口节点。
