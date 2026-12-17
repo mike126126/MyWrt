@@ -261,3 +261,64 @@ calluci revert '{"config":"dhcp"}'
 calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
 grep -q '192.168.88.102' "$fixture/config/dhcp"
 echo 'Pinned real rpcd: ACL denial, exact named DHCP delta, timeout rollback, restored delta cleanup, confirm and explicit rollback: PASS'
+
+# Real rpcd delta shapes for the expanded test.8 configuration editors.
+# These are temporary fixture configs, not live network/firewall services.
+cat > "$fixture/config/network" <<'EOF'
+config interface 'wan'
+	option proto 'dhcp'
+	option peerdns '1'
+	list dns '9.9.9.9'
+config interface 'lan'
+	option proto 'static'
+	option ipaddr '192.168.88.1'
+	option netmask '255.255.255.0'
+EOF
+cat >> "$fixture/config/dhcp" <<'EOF'
+config dhcp 'lan'
+	option interface 'lan'
+	option start '100'
+	option limit '100'
+	option leasetime '12h'
+EOF
+cat > "$fixture/config/firewall" <<'EOF'
+config zone 'lan'
+	option name 'lan'
+	list network 'lan'
+config zone 'wan'
+	option name 'wan'
+	list network 'wan'
+EOF
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"network\",\"read\"],[\"network\",\"write\"],[\"firewall\",\"read\"],[\"firewall\",\"write\"],[\"dhcp\",\"read\"],[\"dhcp\",\"write\"]]}"
+calluci set '{"config":"network","section":"wan","values":{"peerdns":"0","dns":["1.1.1.1","8.8.8.8"]}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; d=v["network"]; expected=[["set","wan","peerdns","0"],["remove","wan","dns"],["list-add","wan","dns","1.1.1.1"],["list-add","wan","dns","8.8.8.8"]]; assert set(v)=={"network"} and sorted(d)==sorted(expected),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci confirm '{}'
+calluci get '{"config":"network","section":"wan"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["peerdns"]=="0" and v["dns"]==["1.1.1.1","8.8.8.8"],v'
+calluci delete '{"config":"network","section":"wan","options":["dns","peerdns"]}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert set(v)=={"network"} and sorted(v["network"])==sorted([["remove","wan","dns"],["remove","wan","peerdns"]]),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci confirm '{}'
+calluci get '{"config":"network","section":"wan"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert "dns" not in v and "peerdns" not in v,v'
+calluci set '{"config":"dhcp","section":"lan","values":{"start":"90","limit":"120","leasetime":"6h"}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert set(v)=={"dhcp"} and sorted(v["dhcp"])==sorted([["set","lan","start","90"],["set","lan","limit","120"],["set","lan","leasetime","6h"]]),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci rollback '{}'
+calluci revert '{"config":"dhcp"}'
+calluci get '{"config":"dhcp","section":"lan"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["start"]=="100" and v["limit"]=="100" and v["leasetime"]=="12h",v'
+for kind in rule redirect; do
+  if [[ "$kind" == rule ]]; then
+    spec='{"config":"firewall","type":"rule","name":"mywrt_schedule_020000000001","values":{"name":"MyWrt scheduled restriction 02:00:00:00:00:01","src":"lan","dest":"wan","src_mac":"02:00:00:00:00:01","proto":"all","target":"REJECT","start_time":"08:00:00","stop_time":"10:00:00","utc_time":"1"}}'
+  else
+    spec='{"config":"firewall","type":"redirect","name":"mywrt_dnat_tcp_8080","values":{"name":"MyWrt TCP 8080","src":"wan","dest":"lan","family":"ipv4","proto":"tcp","src_dport":"8080","dest_ip":"192.168.88.101","dest_port":"80","target":"DNAT"}}'
+  fi
+  calluci add "$spec"
+  calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; s=json.loads(sys.argv[1]); d=v["firewall"]; n=s["name"]; t=s["type"]; assert set(v)=={"firewall"} and len(d)==len(s["values"])+1 and (["set",n,t] in d or ["add",n,t] in d) and all(["set",n,k,val] in d for k,val in s["values"].items()),v' "$spec"
+  calluci apply '{"rollback":true,"timeout":10}'
+  calluci rollback '{}'
+  calluci revert '{"config":"firewall"}'
+done
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+! grep -q mywrt_ "$fixture/config/firewall"
+echo 'Pinned real rpcd: DNS list replacement/removal, DHCP range/lease and firewall rule/redirect deltas with rollback: PASS'
