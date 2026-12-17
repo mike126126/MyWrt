@@ -1,4 +1,5 @@
 import { ApiError } from './errors'
+import { createReservationApi } from './reservations'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -491,6 +492,7 @@ export function createApiModules(client: ApiClient) {
     system,
     network,
     devices,
+    reservations: createReservationApi(client),
     applications,
     packages,
     diagnostics,

@@ -27,3 +27,7 @@
 - P2：新增内核 conntrack 总数/容量、接口计数器及现有实时采样、最近 200 条系统日志（最多 64 KiB）。历史持久采样、每终端准确流量排行、安全文件浏览、专用备份恢复仍待开发。不能将接口启动以来累计误称为今日流量。
 
 - test.8 follow-up: recognize split FWX packages, native firewall compatibility for device restrictions, clear throughput history when counters reset. Dedicated device restriction writes remain pending.
+
+### test.8 专用设备配置第一步
+
+静态 IP 分配改为 MyWrt 自有页面，读取原生 DHCP 配置和有效租约；仅允许保留当前租约的 MAC/IPv4、删除 MyWrt 创建的绑定，不覆盖第三方规则。使用现有 rpcd ACL，不新增写权限；核对会话暂存 delta，仅允许预期 DHCP 变更，原生 `uci.apply` 启用 90 秒回滚保护，明确确认或回滚。未确认时不宣称配置永久生效。仍需真实 rpcd/设备验证，尤其是服务重启或断电期间的回滚行为。设备禁网、任意地址编辑及网络配置专用写入待后续开发。

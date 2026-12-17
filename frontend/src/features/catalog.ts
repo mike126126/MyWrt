@@ -11,6 +11,7 @@ export type FeatureMode =
   | 'wireless'
   | 'installed'
   | 'panel'
+  | 'reservation'
   | 'traffic'
   | 'connections'
   | 'logs'
@@ -128,7 +129,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['appadv', '应用过滤设置', '过滤开关与规则模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
   ]),
   buildGroup(1, '终端与记录', 8, 1, [
-    ['bind', '静态 IP 分配', '固定设备的局域网地址', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],
+    ['bind', '静态 IP 分配', '保留现有有效租约（需权限与确认）', 'reservation', 'available'],
     ['history', '上下线记录', '按终端查看接入与离线时间', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
     ['visits', '应用记录', '实时活动与历史访问', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.3'],
     ['record', '上网记录设置', '记录范围和保存周期', 'planned-write', 'not-implemented', 'v0.1.0-alpha.3'],

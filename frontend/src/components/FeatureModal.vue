@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import OnlineUpgradeView from './OnlineUpgradeView.vue'
 import RouterTelemetryView from './RouterTelemetryView.vue'
+import ReservationView from './ReservationView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -155,8 +156,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <small>识别来源</small>
           <span>{{ ui.modal.device.sources.join(', ') || '无' }}</span>
         </div>
+        <ReservationView v-if="auth.canManage && !auth.isMockMode" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
-          <span>固定 IP、暂停上网与应用过滤使用原生兼容配置，具体规则由固件和已安装插件提供。MyWrt 专用写入流程仍待验收。</span>
+          <span>暂停上网与应用过滤暂使用原生兼容配置，专用写入流程仍待开发。</span>
         </div>
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="flex-wrap: wrap; gap: 10px; margin-top: 12px">
           <a class="link" href="/cgi-bin/luci/admin/network/dhcp">静态 IP 分配</a>
@@ -245,6 +247,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         </template>
 
         <RouterTelemetryView v-else-if="activeFeature.mode === 'traffic' || activeFeature.mode === 'connections' || activeFeature.mode === 'logs'" :key="activeFeature.mode" :mode="activeFeature.mode" />
+
+        <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
 
         <!-- System device info -->
         <template v-else-if="activeFeature.mode === 'info'">
