@@ -12,6 +12,7 @@ import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import LocalSettingsView from './LocalSettingsView.vue'
 import WirelessConfigView from './WirelessConfigView.vue'
 import AdvancedStatusView from './AdvancedStatusView.vue'
+import FwxControlView from './FwxControlView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
@@ -28,9 +29,10 @@ const data = useRouterDataStore()
 const auth = useAuthStore()
 
 const pkgSearch = ref('')
-const deviceControl = ref<'reservation'|'black'|'connections'>('reservation')
+const deviceControl = ref<'reservation'|'black'|'connections'|'fwx'>('reservation')
+const blackControl=ref<'wan'|'fwx'>('wan')
 const dhcpControl=ref<'lease'|'domains'>('lease')
-watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease' })
+watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease'; blackControl.value='wan' })
 const appVersion = __APP_VERSION__
 const gitRevision = __GIT_REVISION__
 
@@ -181,10 +183,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="gap:8px;flex-wrap:wrap">
           <button :class="['pill',{on:deviceControl==='reservation'}]" @click="deviceControl='reservation'">固定 IP</button>
           <button :class="['pill',{on:deviceControl==='black'}]" @click="deviceControl='black'">WAN 转发限制</button>
+          <button :class="['pill',{on:deviceControl==='fwx'}]" @click="deviceControl='fwx'">FWX 禁网</button>
           <button :class="['pill',{on:deviceControl==='connections'}]" @click="deviceControl='connections'">当前连接</button>
         </div>
         <ReservationView v-if="auth.canManage && !auth.isMockMode && deviceControl==='reservation'" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
         <NetworkConfigView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='black'" mode="black" :device-mac="ui.modal.device.mac" />
+        <FwxControlView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='fwx'" :key="ui.modal.device.mac" mode="black" :device-mac="ui.modal.device.mac" />
         <DeviceConnectionsView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='connections'" :key="ui.modal.device.id" :device-ip="ui.modal.device.ip" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
           <span>WAN 转发限制不等同于全面禁网；应用过滤仍由已安装插件负责。</span>
@@ -282,7 +286,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <NetworkProbeView v-else-if="activeFeature.id === 'check' || activeFeature.id === 'ping' || activeFeature.id === 'trace' || activeFeature.id === 'lookup'" :key="activeFeature.id" :mode="activeFeature.id" />
         <LocalSettingsView v-else-if="activeFeature.id === 'time' || activeFeature.id === 'services'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
-        <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <template v-else-if="activeFeature.id === 'black'">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button :class="['pill',{on:blackControl==='wan'}]" @click="blackControl='wan'">WAN 转发限制</button>
+            <button :class="['pill',{on:blackControl==='fwx'}]" @click="blackControl='fwx'">FWX 黑名单</button>
+          </div>
+          <NetworkConfigView v-if="blackControl==='wan'" mode="black" />
+          <FwxControlView v-else mode="black" />
+        </template>
+        <FwxControlView v-else-if="activeFeature.id === 'macwhite' || activeFeature.id === 'appwhite' || activeFeature.id === 'recordwhite' || activeFeature.id === 'macsettings' || activeFeature.id === 'appadv' || activeFeature.id === 'record'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <NetworkConfigView v-else-if="activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
 
         <!-- System device info -->
         <template v-else-if="activeFeature.mode === 'info'">

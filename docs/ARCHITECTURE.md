@@ -76,3 +76,5 @@ Nikki 专用写入使用有限 UCI 类型读取与精确单 MAC 规则校验，�
 无线配置仅通过原生 wireless ACL 的 wifi-iface 类型读取，界面投影不保存密码。仅对现有启用 LAN/guest AP 写入 ssid/hidden/guest isolate；拒绝非标准结构、状态变化及无效 UTF-8 长度。实际无线重载与客户端恢复需真机专项验证。
 
 时区仅使用 LuCI 原生时区列表中的配对值，提交 zonename/timezone 两字段并核对；启动项读取使用 rc.list，不执行每个服务的运行检查。IPv6 和管理访问页只显示原生数据及显式未知值，不读取密钥、不改变网络及管理入口。
+
+FWX 黑名单与总开关使用明确限定的 mac_blacklist/base/settings 和 fwx 已有命名 section，经 UCI delta 检查和确认回滚；不调用不明 common 写入或伪造插件授权。上游规则管理器周期读取黑名单，白名单有独立重载机制，保持只读及原生管理入口；实际内核规则及代理路径需要设备验证。

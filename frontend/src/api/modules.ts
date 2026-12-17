@@ -10,6 +10,7 @@ import { createPluginConfigApi } from './plugin-config'
 import { createConnectionsApi } from './connections'
 import { createWirelessApi } from './wireless-config'
 import {createAdvancedStatusApi} from './advanced-status'
+import {createFwxApi} from './fwx-control'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -521,6 +522,7 @@ export function createApiModules(client: ApiClient) {
     connections: createConnectionsApi(client),
     wireless: createWirelessApi(client,transaction),
     advancedStatus: createAdvancedStatusApi(client),
+    fwx: createFwxApi(client,transaction),
     files: createFilesApi(client),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
