@@ -1,3 +1,4 @@
+import {catalogPackageCommand} from '@/api/optional-packages'
 import {describe,it,expect} from 'vitest'
 import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages,appendCustomFeed,catalogInstallCommand,editableFeeds,editCustomFeed} from '@/api/optional-packages'
 describe('Native package boundaries',()=>{
@@ -52,4 +53,10 @@ it('preserves unrecognized feeds and disables, restores or replaces only standar
   expect(editCustomFeed(raw,path,2,'replace','https://mirror.example.org/feed')).toBe(raw.replace('https://example.org/feed','https://mirror.example.org/feed'))
   expect(()=>editCustomFeed(raw,path,3,'disable')).toThrow()
   expect(()=>editCustomFeed(raw,'/etc/opkg/distfeeds.conf',2,'disable')).toThrow()
+})
+
+it('routes explicit non-core package lifecycle through the native package manager',()=>{
+ expect(catalogPackageCommand('remove','htop')).toContain(' remove htop')
+ expect(catalogPackageCommand('upgrade','htop')).toContain(' upgrade htop')
+ expect(()=>catalogPackageCommand('remove','kernel')).toThrow()
 })

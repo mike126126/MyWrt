@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add AP enable/disable and personal encryption switching, explicit custom root cron CRUD, guarded non-core package lifecycle.
+
 - Integrate native Nikki rule priority, scalar mixin options and inactive subscription removal.
 
 - Add reversible pause/resume of recognized existing cron jobs, retaining their command bytes and checking file revision and native reload.

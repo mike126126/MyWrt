@@ -98,10 +98,12 @@ async function feedRevision(raw:string){
   if(!globalThis.crypto?.subtle)return ''
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('')
 }
-export function catalogInstallCommand(name:string){
+export function catalogPackageCommand(action:'install'|'upgrade'|'remove',name:string){
+  if(!['install','upgrade','remove'].includes(action))throw new ApiError('invalid','软件包操作无效')
   if(typeof name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(name)||/^(?:kernel|kmod-|libc(?:$|-)|base-files$|busybox$|procd(?:$|-)|ubus(?:$|-)|uci(?:$|-)|rpcd(?:$|-)|firewall[34]?$|nftables(?:$|-)|mywrt(?:$|-)|luci-theme-mywrt$|apk(?:$|-)|opkg(?:$|-))/.test(name))throw new ApiError('invalid','核心系统包或不支持的软件包名称')
-  return TOOL+' install '+name
+  return TOOL+' '+action+' '+name
 }
+export function catalogInstallCommand(name:string){return catalogPackageCommand('install',name)}
 export function packageCommand(action:PackageAction,name?:OptionalTool){
   if(action==='update'&&name===undefined)return TOOL+' update'
   if(['install','remove','upgrade'].includes(action)&&name!==undefined&&OPTIONAL_TOOLS.includes(name))return TOOL+' '+action+' '+name
@@ -185,18 +187,26 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
         if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','写入结果不明确，请核对原生页面')
       })
     },
-    async installCatalog(name:string,version:string){
-      const command=catalogInstallCommand(name)
+    async installCatalog(name:string,version:string,action:'install'|'upgrade'|'remove'='install'){
+      const command=catalogPackageCommand(action,name)
       return tx.guardUpdate(async()=>{
         const sid=client.currentSession
         if(!sid||!client.isAuthenticated||client.mode!=='router'||!await allowed(command))throw new ApiError('permission','缺少原生安装权限')
         const state=await client.callRead<Record<string,unknown>>('mywrt.update','status')
         if(state.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(state.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在更新或未提交配置')
         const before=await this.inventory()
-        if(before.rows.some(r=>r.name===name))throw new ApiError('invalid','软件已安装，拒绝自动升级')
-        const catalog=await this.catalog()
-        const versions=catalog.rows.filter(r=>r.name===name)
-        if(versions.length!==1||versions[0]?.version!==version)throw new ApiError('invalid','软件源存在多个版本或索引已变化，请使用原生管理')
+        const installed=before.rows.find(r=>r.name===name)
+        if(action==='install'&&installed||action!=='install'&&(!installed||installed.version!==version))throw new ApiError('invalid','安装状态或版本已变化')
+        let expected=version
+        if(action!=='remove'){
+          const catalog=await this.catalog(),versions=catalog.rows.filter(r=>r.name===name)
+          if(versions.length!==1||action==='install'&&versions[0]?.version!==version)throw new ApiError('invalid','软件源存在多个版本或索引已变化，请使用原生管理')
+          expected=versions[0]!.version
+        }
+        if(action!=='install'){
+          const services=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name,skip_running_check:false})
+          if(Object.hasOwn(services,name)&&services[name]?.running!==false)throw new ApiError('invalid','请先停止对应服务')
+        }
         if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
         const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),180000)
         try{
@@ -204,7 +214,7 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
           const result=JSON.parse(await boundedText(res)) as {code?:unknown}
           if(result.code!==0||client.currentSession!==sid)throw new ApiError('invalid','安装结果不明确，请勿重复执行')
           const after=await this.inventory()
-          if(after.rows.find(r=>r.name===name)?.version!==version)throw new ApiError('invalid','原生安装版本未核对，请检查软件清单')
+          if(action==='remove'?after.rows.some(r=>r.name===name):after.rows.find(r=>r.name===name)?.version!==expected)throw new ApiError('invalid','原生安装版本未核对，请检查软件清单')
           return after
         }finally{clearTimeout(timer)}
       })

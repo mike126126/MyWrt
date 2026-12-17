@@ -18,3 +18,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated reversible existing cron pause and resume
 # fix custom source template formatting
 # integrated Nikki priority and mixin
+# integrated wireless AP, cron and package lifecycle

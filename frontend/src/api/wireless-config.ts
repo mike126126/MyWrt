@@ -129,7 +129,16 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
           verify:rows=>rows[section]?.['.type']==='wifi-iface'&&Object.entries(values).every(([k,v])=>rows[section]?.[k]===v)}
       })
     },
-    async edit(before:WirelessRow,ssid:string,hidden:boolean,isolate:boolean,key=''){
+    async setApEnabled(section:string,before:boolean,next:boolean){
+      return tx.run(async()=>{
+        const all=await read(),s=all[section]
+        if(!nameOk(section)||!s||s['.type']!=='wifi-iface'||s.mode!=='ap'||!validSsid(str(s.ssid))||!nameOk(str(s.device))||list(s.network).length!==1||!['lan','guest'].includes(list(s.network)[0]??'')||(s.disabled!==undefined&&bool(s.disabled)===null)||typeof before!=='boolean'||typeof next!=='boolean'||before===next||before!==(s.disabled!=='1'))throw new ApiError('unsupported','仅支持现有标准 LAN/guest AP 启停')
+        const value=next?'0':'1'
+        return {config:'wireless',verifyType:'wifi-iface',method:'set',args:{section,values:{disabled:value}},label:'无线 AP '+(next?'启用':'停用'),
+          matches:raw=>exactDeltas(raw,'wireless',[['set',section,'disabled',value]]),verify:rows=>rows[section]?.['.type']==='wifi-iface'&&rows[section]?.disabled===value}
+      })
+    },
+    async edit(before:WirelessRow,ssid:string,hidden:boolean,isolate:boolean,key='',encryption=''){
       return tx.run(async()=>{
         if(!validSsid(ssid)||typeof hidden!=='boolean'||typeof isolate!=='boolean')
           throw new ApiError('invalid','SSID 必须为 1–32 UTF-8 字节且不含控制字符')
@@ -137,21 +146,23 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         const row=projectWireless(all).find(r=>r.section===before.section)
         if(!row?.editable||!before.editable||JSON.stringify(row)!==JSON.stringify(before))
           throw new ApiError('invalid','无线接口已变化或不支持编辑，请重新读取')
-        const device=all[row.section]!.device,network=all[row.section]!.network,encryption=all[row.section]!.encryption
+        const device=all[row.section]!.device,network=all[row.section]!.network,oldEncryption=all[row.section]!.encryption
         if(!row.guest&&isolate!==(row.isolated===true))throw new ApiError('invalid','仅允许调整现有 guest 接口的客户端隔离')
         const values:Record<string,string>={}
         if(ssid!==row.ssid)values.ssid=ssid
         if(hidden!==(row.hidden===true))values.hidden=hidden?'1':'0'
         if(row.guest&&isolate!==(row.isolated===true))values.isolate=isolate?'1':'0'
+        const chosen=encryption||row.encryption
+        if(chosen!==row.encryption){if(!row.keyEditable||!supportedEncryption(chosen)||!key)throw new ApiError('invalid','切换个人加密模式必须输入新的合法密码');values.encryption=chosen}
         if(key){
-          if(!row.keyEditable||!validWifiKey(key)||(row.encryption==='sae'&&key.length===64))throw new ApiError('invalid','仅支持现有 WPA2/WPA3 个人模式的合法新密码')
+          if(!row.keyEditable||!validWifiKey(key)||(chosen!=='psk2'&&key.length===64))throw new ApiError('invalid','仅支持现有 WPA2/WPA3 个人模式的合法新密码')
           if(all[row.section]!.key!==key)values.key=key
         }
         if(!Object.keys(values).length)throw new ApiError('invalid','没有配置变化')
         return {config:'wireless',verifyType:'wifi-iface',method:'set',args:{section:row.section,values},
           label:'无线接口 '+row.section+' · '+ssid,
           matches:raw=>exactDeltas(raw,'wireless',Object.entries(values).map(([k,v])=>['set',row.section,k,v])),
-          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===device&&s.encryption===encryption&&
+          verify:rows=>{const s=rows[row.section];return !!s&&s['.type']==='wifi-iface'&&s.mode==='ap'&&s.device===device&&s.encryption===(values.encryption??oldEncryption)&&
             JSON.stringify(s.network)===JSON.stringify(network)&&Object.entries(values).every(([k,v])=>s[k]===v)}}
       })
     }

@@ -12,9 +12,10 @@ const result=ref<Awaited<ReturnType<typeof api.maintenance.speed>>|null>(null)
 const tasks=ref<Awaited<ReturnType<typeof api.maintenance.tasks>>|null>(null)
 const taskAction=ref<CronAction>('vnstat'),taskTime=ref('03:00'),taskDays=ref([0,1,2,3,4,5,6])
 const editing=ref<NonNullable<typeof tasks.value>[number]|null>(null),toggleTask=ref<NonNullable<typeof tasks.value>[number]|null>(null),editTime=ref(''),editDays=ref<number[]>([])
+const customAction=ref<'add'|'replace'|'delete'|null>(null),customRow=ref<NonNullable<typeof tasks.value>[number]|null>(null),customCommand=ref(''),customTime=ref('03:00'),customDays=ref([0,1,2,3,4,5,6]),customConfirm=ref(''),emptyRevision=ref('')
 const week=['日','一','二','三','四','五','六']
 let active=true
-function clear(){result.value=null;tasks.value=null;editing.value=null;toggleTask.value=null;editTime.value='';editDays.value=[];ack.value=false;allowed.value=false}
+function clear(){result.value=null;tasks.value=null;editing.value=null;toggleTask.value=null;customAction.value=null;customCommand.value='';customConfirm.value='';emptyRevision.value='';editTime.value='';editDays.value=[];ack.value=false;allowed.value=false}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function run(fn:()=>Promise<void>){
   if(!active||busy.value||!auth.canManage||auth.isMockMode)return
@@ -24,7 +25,7 @@ async function run(fn:()=>Promise<void>){
 }
 async function refresh(){
   await run(async()=>{
-    if(props.mode==='tasks'){const r=await api.maintenance.tasks();if(active&&auth.canManage)tasks.value=r}
+    if(props.mode==='tasks'){const r=await api.maintenance.tasks();if(active&&auth.canManage){tasks.value=r;emptyRevision.value=r.length?'':await api.maintenance.taskRevision()}}
     else if(props.mode==='restart'){const r=await api.maintenance.rebootAllowed();if(active&&auth.canManage)allowed.value=r}
   })
 }
@@ -34,6 +35,9 @@ function beginEdit(row:NonNullable<typeof tasks.value>[number]){if(!row.editable
 function saveExisting(){const row=editing.value;if(!row||!ack.value)return;const [h,m]=editTime.value.split(':').map(Number);void run(async()=>{const r=await api.maintenance.rescheduleTask(row.line,row.revision,h!,m!,editDays.value);if(active&&auth.canManage){tasks.value=r;editing.value=null;ack.value=false;message.value='已核对原任务时间修改及 cron 重载。原命令保留不变。'}})}
 function beginToggle(row:NonNullable<typeof tasks.value>[number]){editing.value=null;toggleTask.value=row;ack.value=false}
 function saveToggle(){const row=toggleTask.value;if(!row||!ack.value)return;void run(async()=>{const r=await api.maintenance.rescheduleTask(row.line,row.revision,0,0,[],!!row.paused);if(active&&auth.canManage){tasks.value=r;toggleTask.value=null;ack.value=false;message.value='已核对计划任务状态及 cron 重载，原命令未删除。'}})}
+function closeCustom(){customAction.value=null;customRow.value=null;customCommand.value='';customConfirm.value='';ack.value=false}
+function beginCustom(action:'add'|'replace'|'delete',row?:NonNullable<typeof tasks.value>[number]){closeCustom();editing.value=null;toggleTask.value=null;customAction.value=action;customRow.value=row??null;customTime.value=row?.editable?String(row.editable.hour).padStart(2,'0')+':'+String(row.editable.minute).padStart(2,'0'):'03:00';customDays.value=row?.editable?[...row.editable.days]:[0,1,2,3,4,5,6]}
+function saveCustom(){const action=customAction.value,revision=customRow.value?.revision??tasks.value?.[0]?.revision??emptyRevision.value;if(!action||!revision||!ack.value||customConfirm.value!=='CRON')return;const [h,m]=customTime.value.split(':').map(Number),command=customCommand.value;customCommand.value='';void run(async()=>{try{const r=await api.maintenance.rescheduleTask(customRow.value?.line??0,revision,h!,m!,customDays.value,undefined,{action,command});if(active&&auth.canManage){tasks.value=r;emptyRevision.value=r.length?'':await api.maintenance.taskRevision();message.value='原生计划文件写入及重载已核对；实际执行仍待验证。';closeCustom()}}finally{customConfirm.value='';ack.value=false}})}
 function reboot(){
   if(!ack.value||!allowed.value)return
   void run(async()=>{
@@ -66,9 +70,15 @@ onBeforeUnmount(()=>{active=false;clear()})
       </div>
     </template>
     <template v-else-if="mode==='tasks'">
-      <p class="sub">读取路由器 root crontab 实际计划，只展示计划时间，不显示可能包含秘密的命令。支持按星期选择 vnStat/nlbwmon 维护任务执行日期，不展示或执行任意命令。普通现有每日/每周任务可修改时间、暂停及恢复，不显示或改写命令；复杂表达式保留原生管理。</p>
+      <p class="sub">读取路由器 root crontab 实际计划，只展示计划时间，不显示可能包含秘密的命令。支持按星期选择 vnStat/nlbwmon 维护任务执行日期，不显示已有任务命令；新增或替换命令须独立确认。普通现有每日/每周任务可修改时间、暂停及恢复，不显示或改写命令；复杂表达式保留原生管理。</p>
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
-      <div v-for="t in tasks??[]" :key="t.line" class="row between line"><small>第 {{ t.line }} 行</small><span>{{ t.schedule }}{{ t.managed?' · MyWrt '+t.managed:'' }}{{ t.paused?' · 已暂停':'' }}</span><button v-if="t.editable&&t.revision" class="pill" :disabled="busy" @click="beginEdit(t)">调整时间</button><button v-if="(t.editable||t.paused)&&t.revision" class="pill" :disabled="busy" @click="beginToggle(t)">{{ t.paused?'恢复':'暂停' }}</button></div>
+      <div v-for="t in tasks??[]" :key="t.line" class="row between line"><small>第 {{ t.line }} 行</small><span>{{ t.schedule }}{{ t.managed?' · MyWrt '+t.managed:'' }}{{ t.paused?' · 已暂停':'' }}</span><button v-if="t.editable&&t.revision" class="pill" :disabled="busy" @click="beginEdit(t)">调整时间</button><button v-if="(t.editable||t.paused)&&t.revision" class="pill" :disabled="busy" @click="beginToggle(t)">{{ t.paused?'恢复':'暂停' }}</button><button v-if="t.editable&&t.revision" class="pill" :disabled="busy" @click="beginCustom('replace',t)">替换命令</button><button v-if="(t.editable||t.paused)&&t.revision" class="pill" :disabled="busy" @click="beginCustom('delete',t)">删除</button></div>
+      <button v-if="tasks?.[0]?.revision||emptyRevision" class="pill" :disabled="busy" @click="beginCustom('add')">新增自定义计划任务</button>
+      <div v-if="customAction" class="entry">
+        <b>{{ customAction==='add'?'新增':customAction==='replace'?'替换':'删除' }}自定义任务</b><p class="sub">任务以路由器 root 身份在计划时间执行；仅接受管理员明确输入的单行命令，不显示旧命令。请先核对命令及影响。</p>
+        <template v-if="customAction!=='delete'"><label>执行时间<input v-model="customTime" type="time"></label><div class="row" style="flex-wrap:wrap"><label v-for="(day,i) in week" :key="i"><input v-model="customDays" type="checkbox" :value="i">周{{ day }}</label></div><label>新命令<input v-model="customCommand" type="password" autocomplete="new-password" maxlength="2048"></label></template>
+        <label>输入 CRON 确认<input v-model="customConfirm" autocomplete="off"></label><label class="row"><input v-model="ack" type="checkbox">确认以 root 身份修改计划任务</label><button class="primary" :disabled="busy||!ack||customConfirm!=='CRON'||(customAction!=='delete'&&(!customCommand||!customTime||!customDays.length))" @click="saveCustom">保存</button><button class="pill" :disabled="busy" @click="closeCustom">取消</button>
+      </div>
       <div v-if="toggleTask" class="entry"><b>{{ toggleTask.paused?'恢复':'暂停' }}第 {{ toggleTask.line }} 行任务</b><p class="sub">原命令将保留；请确认任务用途以及暂停或恢复的影响。</p><label class="row"><input v-model="ack" type="checkbox">确认本次操作</label><button class="primary" :disabled="busy||!ack" @click="saveToggle">确认</button><button class="pill" :disabled="busy" @click="toggleTask=null;ack=false">取消</button></div>
       <div v-if="editing" class="entry">
         <b>调整第 {{ editing.line }} 行任务</b><p class="sub">仅更改调度时间，原命令及其他行不变；请确认任务用途，避免在不合适的时间执行现有任务。</p>
@@ -77,7 +87,7 @@ onBeforeUnmount(()=>{active=false;clear()})
         <label class="row"><input v-model="ack" type="checkbox">确认修改原任务调度时间</label>
         <button class="primary" :disabled="busy||!ack||!editTime||!editDays.length" @click="saveExisting">保存时间</button><button class="pill" :disabled="busy" @click="editing=null;ack=false">取消</button>
       </div>
-      <div v-if="tasks&&!editing&&!toggleTask" class="entry">
+      <div v-if="tasks&&!editing&&!toggleTask&&!customAction" class="entry">
         <label>维护服务<select v-model="taskAction"><option value="vnstat">vnStat 重载</option><option value="nlbwmon">nlbwmon 重载</option></select></label>
         <label>执行时间（路由器当地时间）<input v-model="taskTime" type="time"></label>
         <div class="row" style="flex-wrap:wrap"><label v-for="(day,i) in week" :key="i"><input v-model="taskDays" type="checkbox" :value="i" :disabled="busy">周{{ day }}</label></div>

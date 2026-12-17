@@ -7,7 +7,7 @@ import type {WirelessRow} from '@/api/wireless-config'
 const props=defineProps<{guestOnly?:boolean}>()
 const auth=useAuthStore()
 const state=ref<Awaited<ReturnType<typeof api.wireless.read>>|null>(null)
-const selected=ref<WirelessRow|null>(null),ssid=ref(''),hidden=ref(false),isolate=ref(false),ack=ref(false),key=ref('')
+const selected=ref<WirelessRow|null>(null),ssid=ref(''),hidden=ref(false),isolate=ref(false),ack=ref(false),key=ref(''),encryption=ref(''),toggleAp=ref<WirelessRow|null>(null)
 const radios=ref<Awaited<ReturnType<typeof api.wireless.radios>>|null>(null),radio=ref(''),radioDisabled=ref(false),auto=ref(false)
 const channels=ref<string[]>([]),fixedChannel=ref(''),channelError=ref('')
 const guest=ref<Awaited<ReturnType<typeof api.wireless.guestOptions>>|null>(null),guestDevice=ref(''),guestSsid=ref(''),guestKey=ref(''),creating=ref(false)
@@ -17,7 +17,7 @@ const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-no
 const rows=computed(()=>state.value?.rows.filter(r=>!props.guestOnly||r.guest)??[])
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){state.value=null;selected.value=null;ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
+function clear(){state.value=null;selected.value=null;toggleAp.value=null;encryption.value='';ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -28,12 +28,12 @@ async function refresh(){
 }
 function edit(r:WirelessRow){
   if(!r.editable||!state.value?.canWrite||pending.value)return
-  selected.value=r;key.value='';ssid.value=r.ssid;hidden.value=r.hidden===true;isolate.value=r.isolated===true;ack.value=false
+  selected.value=r;toggleAp.value=null;encryption.value=r.encryption;key.value='';ssid.value=r.ssid;hidden.value=r.hidden===true;isolate.value=r.isolated===true;ack.value=false
 }
 async function perform(fn:()=>Promise<unknown>,msg:string){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
   busy.value=true;error.value='';message.value=''
-  try{await fn();if(active){message.value=msg;selected.value=null;creating.value=false;radio.value='';ack.value=false}}
+  try{await fn();if(active){message.value=msg;selected.value=null;toggleAp.value=null;creating.value=false;radio.value='';ack.value=false}}
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
 }
@@ -45,7 +45,7 @@ function save(){
   const r=selected.value
   if(!r||!ack.value)return
   const nextKey=key.value;key.value=''
-  void perform(()=>api.wireless.edit(r,ssid.value,hidden.value,isolate.value,nextKey),'临时配置已应用；请确认无线连接正常后保留。')
+  void perform(()=>api.wireless.edit(r,ssid.value,hidden.value,isolate.value,nextKey,encryption.value),'临时配置已应用；请确认无线连接正常后保留。')
 }
 function saveGuest(){if(!ack.value)return;const k=guestKey.value;guestKey.value='';void perform(()=>api.wireless.createGuest(guestDevice.value,guestSsid.value,k),'临时访客 AP 已应用，请验证隔离和网络')}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
@@ -72,6 +72,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <b>{{ r.ssid||r.section }}</b>
         <div>{{ r.device }} · {{ r.mode }} · {{ r.networks.join(', ')||'未知网络' }}</div>
         <small>隐藏：{{ r.hidden===null?'未明确配置':r.hidden?'是':'否' }} · 客户端隔离：{{ r.isolated===null?'未明确配置':r.isolated?'是':'否' }}</small>
+        <button v-if="state?.canWrite&&r.mode==='ap'&&r.networks.length===1&&['lan','guest'].includes(r.networks[0]??'')" class="pill" :disabled="busy" @click="toggleAp=r;selected=null;ack=false">{{ r.disabled?'启用':'停用' }} AP</button>
         <button v-if="state?.canWrite&&r.editable" class="pill" :disabled="busy" @click="edit(r)">编辑</button>
       </div>
       <p v-if="state&&!rows.length" class="sub">没有匹配的无线接口配置。</p>
@@ -100,13 +101,15 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
           <button class="pill" @click="creating=false;guestKey=''">取消</button>
         </div>
       </template>
+      <div v-if="toggleAp" class="entry"><b>{{ toggleAp.disabled?'启用':'停用' }} {{ toggleAp.ssid }}</b><label class="row"><input v-model="ack" type="checkbox">已准备备用有线管理连接</label><button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setApEnabled(toggleAp!.section,!toggleAp!.disabled,!!toggleAp!.disabled),'临时修改 AP 状态，请验证后确认')">临时应用</button><button class="pill" :disabled="busy" @click="toggleAp=null;ack=false">取消</button></div>
       <div v-if="selected" class="entry">
         <label>无线名称<input v-model="ssid" :disabled="busy"></label>
+        <label v-if="selected.keyEditable">个人加密方式<select v-model="encryption" :disabled="busy"><option value="psk2">WPA2</option><option value="sae-mixed">WPA2/WPA3 混合</option><option value="sae">WPA3</option></select></label>
         <label v-if="selected.keyEditable">新密码（留空不修改）<input v-model="key" type="password" autocomplete="new-password" :disabled="busy"></label>
         <label class="row"><input v-model="hidden" type="checkbox" :disabled="busy">隐藏 SSID</label>
         <label v-if="selected.guest" class="row"><input v-model="isolate" type="checkbox" :disabled="busy">客户端隔离</label>
         <label class="row"><input v-model="ack" type="checkbox" :disabled="busy">我已准备有线或其他管理连接，了解无线重载可能使当前连接断开。</label>
-        <button class="primary" :disabled="busy||!ack||!ssid.trim()" @click="save">临时应用</button>
+        <button class="primary" :disabled="busy||!ack||!ssid.trim()||(encryption!==selected.encryption&&!key)" @click="save">临时应用</button>
         <button class="pill" :disabled="busy" @click="selected=null;key=''">取消</button>
       </div>
     </template>

@@ -1,3 +1,4 @@
+import {customCronLine,changeCustomCron} from '@/api/maintenance'
 import {describe,it,expect} from 'vitest'
 import {managedCronLine,editManagedCron,cronOverview,editExistingSchedule,editableCronSchedule,toggleExistingSchedule} from '@/api/maintenance'
 describe('Managed cron operations',()=>{
@@ -42,4 +43,12 @@ it('pauses and restores existing simple cron commands byte-for-byte',()=>{
   expect(toggleExistingSchedule(paused,2,true)).toBe(raw)
   expect(()=>toggleExistingSchedule(raw,1,true)).toThrow()
   expect(()=>toggleExistingSchedule('*/5 * * * * /bin/example\n',1,false)).toThrow()
+})
+
+it('adds replaces and deletes explicitly selected simple root cron jobs',()=>{
+ const original='# keep\n0 3 * * * /bin/example\n'
+ expect(customCronLine(5,10,[1,3],'/bin/example')).toBe('10 5 * * 1,3 /bin/example')
+ expect(changeCustomCron(original,0,'add',5,10,[1,3],'/bin/other')).toBe(original+'10 5 * * 1,3 /bin/other\n')
+ expect(changeCustomCron(original,2,'delete',0,0,[],'')).toBe('# keep\n')
+ expect(()=>customCronLine(1,0,[1],'/bin/foo\n* * * * * /bin/bar')).toThrow()
 })

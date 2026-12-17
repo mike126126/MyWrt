@@ -79,6 +79,27 @@ export function toggleExistingSchedule(raw:string,line:number,enable:boolean){
   }
   return lines.join('\n')
 }
+export function customCronLine(hour:number,minute:number,days:readonly number[],command:string){
+  if(!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(minute)||minute<0||minute>59||typeof command!=='string'||!command.trim()||command!==command.trim()||/[\x00-\x1f\x7f]/.test(command)||new TextEncoder().encode(command).length>2048||command.includes('# mywrt-'))throw new ApiError('invalid','请输入单行有效命令和执行时间')
+  return minute+' '+hour+' * * '+cronDays(days)+' '+command
+}
+export function changeCustomCron(raw:string,line:number,action:'add'|'replace'|'delete',hour:number,minute:number,days:readonly number[],command:string){
+  if(raw.length>65536||raw.includes('\0')||!['add','replace','delete'].includes(action))throw new ApiError('invalid','计划文件或操作无效')
+  if(action==='add'){
+    const next=customCronLine(hour,minute,days,command)
+    if(raw.split('\n').includes(next))throw new ApiError('invalid','已有相同任务')
+    const result=raw+(raw&&!raw.endsWith('\n')?'\n':'')+next+'\n'
+    if(result.length>65536)throw new ApiError('invalid','计划文件过大')
+    return result
+  }
+  const lines=raw.split('\n'),old=lines[line-1]
+  if(!Number.isInteger(line)||line<1||!old||!editableCronSchedule(old.startsWith(disabledPrefix)?old.slice(disabledPrefix.length):old))throw new ApiError('unsupported','仅支持标准简单任务')
+  if(action==='delete')lines.splice(line-1,1)
+  else lines[line-1]=(old.startsWith(disabledPrefix)?disabledPrefix:'')+customCronLine(hour,minute,days,command)
+  const result=lines.join('\n')
+  if(result.length>65536)throw new ApiError('invalid','计划文件过大')
+  return result
+}
 async function cronRevision(raw:string){
   if(!globalThis.crypto?.subtle)return ''
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))
@@ -124,6 +145,12 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
         return speedResult(parsed)
       })
     },
+    async taskRevision(){
+      if(!await client.checkAccess('file','/etc/crontabs/root','read'))throw new ApiError('permission','缺少原生计划任务读取权限')
+      const r=await client.callRead<{data?:unknown}>('file','read',{path:'/etc/crontabs/root'})
+      if(typeof r.data!=='string'||r.data.length>65536)throw new ApiError('invalid','计划任务数据无效')
+      return cronRevision(r.data)
+    },
     async tasks(){
       if(!await client.checkAccess('file','/etc/crontabs/root','read'))throw new ApiError('permission','缺少原生计划任务读取权限')
       const r=await client.callRead<{data?:unknown}>('file','read',{path:'/etc/crontabs/root'})
@@ -131,14 +158,16 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
       const revision=await cronRevision(r.data)
       return cronOverview(r.data).map(row=>({...row,revision}))
     },
-    async rescheduleTask(line:number,revision:string,hour:number,minute:number,days:readonly number[],toggle?:boolean){
+    async rescheduleTask(line:number,revision:string,hour:number,minute:number,days:readonly number[],toggle?:boolean,custom?:{action:'add'|'replace'|'delete';command:string}){
       return tx.guardUpdate(async()=>{
         const sid=await check(),path='/etc/crontabs/root',command='/etc/init.d/cron'
         if(!/^[0-9a-f]{64}$/.test(revision)||!await client.checkAccess('file',path,'read')||!await client.checkAccess('file',path,'write')||!await client.checkAccess('ubus','file','write')||!await client.checkAccess('ubus','file','exec')||!(await client.checkAccess('file',command+' reload','exec')||await client.checkAccess('file',command,'exec')))throw new ApiError('permission','需要可信 HTTPS 与原生计划任务权限')
         const read=async()=>{const r=await client.callRead<{data?:unknown}>('file','read',{path});if(typeof r.data!=='string')throw new ApiError('invalid','计划任务内容无效');return r.data}
         const before=await read()
         if(await cronRevision(before)!==revision)throw new ApiError('invalid','计划文件已变化，请重新读取')
-        const next=toggle===undefined?editExistingSchedule(before,line,hour,minute,days):toggleExistingSchedule(before,line,toggle)
+        const st=await client.callRead<{type?:string;uid?:number;mode?:number}>('file','lstat',{path})
+        if(st.type!=='file'||st.uid!==0||typeof st.mode!=='number'||(st.mode&0o7022)!==0)throw new ApiError('invalid','计划文件不是安全普通文件')
+        const next=custom?changeCustomCron(before,line,custom.action,hour,minute,days,custom.command):toggle===undefined?editExistingSchedule(before,line,hour,minute,days):toggleExistingSchedule(before,line,toggle)
         if(next===before||await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','任务未变化或已被其他会话修改')
         await client.callWrite('file','write',{path,data:next},{timeout:15000})
         if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','写入结果不明确，请检查原生页面')
