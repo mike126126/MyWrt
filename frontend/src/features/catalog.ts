@@ -163,7 +163,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(2, '防火墙与转发', 4, 2, [
     ['firewall', '防火墙设置', '实际区域及策略配置（只读）', 'configuration', 'available'],
     ['ports', '端口转发', '标准 IPv4 TCP/UDP 单端口转发（需确认）', 'configuration', 'available'],
-    ['acl', '通信规则', '实际通信规则配置（只读）', 'configuration', 'available'],
+    ['acl', '通信规则', '通信规则及设备端口限制', 'configuration', 'available'],
     ['fastnat', 'FastNAT 加速', '原生流量卸载状态及关闭', 'configuration', 'available'],
   ]),
   buildGroup(2, '网络工具', 13, 3, [
@@ -189,7 +189,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['time', '时间同步', '路由器时间、时区及 NTP 服务器', 'configuration', 'available'],
     ['admin', '管理访问', 'HTTPS、SSH 监听及认证配置概览（只读）', 'configuration', 'available'],
     ['services', '启动项', '查看开机自启及计量服务自启设置', 'configuration', 'available'],
-    ['tasks', '计划任务', '原生 crontab 时间概览（只读）', 'configuration', 'available'],
+    ['tasks', '计划任务', '计划时间及计量服务维护任务', 'configuration', 'available'],
   ]),
   buildGroup(4, '文件与维护', 7, 1, [
     ['harbor', '文件管理', 'Harbor · 受限浏览、下载及挂载目录文件操作', 'files', 'available'],

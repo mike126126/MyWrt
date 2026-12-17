@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add managed daily accounting maintenance jobs and per-device WAN destination port restrictions.
 - Add standard PPPoE credential configuration and guarded same-subnet LAN management address editing.
 - Add WPA2/WPA3 password replacement, mac80211 radio controls and guest AP creation on preconfigured isolated guest networks.
 - Add native FWX whitelist mutation and single-schedule application filter rule editor with verified readback.

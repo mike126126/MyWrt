@@ -2,6 +2,8 @@ import type {ApiClient} from './client'
 import {ApiError} from './errors'
 import {configPermissions,exactDeltas,uciValues,type UciTransaction,type UciSection,type UciPlan} from './uci-transaction'
 import {parseLanSubnet,ipv4Dns,validPool} from './network-config'
+import {parseLeaseCandidates} from './reservations'
+import {validFwxMac} from './fwx-control'
 export type RoutingMode='ipv6'|'route'|'firewall'|'acl'|'fastnat'|'wan'|'lan'
 const str=(v:unknown)=>typeof v==='string'?v:''
 const list=(v:unknown):string[]=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):typeof v==='string'?[v]:[]
@@ -41,6 +43,11 @@ function standardWan(s:UciSection|undefined):boolean{
     ['ipaddr','netmask','gateway','username','password'].every(k=>s[k]===undefined||typeof s[k]==='string')
 }
 export const validPppoeCredential=(v:string)=>v.length>0&&new TextEncoder().encode(v).length<=128&&!/[\x00-\x1f\x7f]/.test(v)
+function restrictedRule(section:string,s:UciSection){
+  const mac=str(s.src_mac),proto=str(s.proto),port=str(s.dest_port)
+  return /^mywrt_acl_[0-9a-f]{12}_(tcp|udp)_\d{1,5}$/.test(section)&&s['.type']==='rule'&&validFwxMac(mac)&&['tcp','udp'].includes(proto)&&/^\d{1,5}$/.test(port)&&Number(port)>0&&Number(port)<=65535&&
+    section==='mywrt_acl_'+mac.replaceAll(':','').toLowerCase()+'_'+proto+'_'+port&&s.name==='MyWrt '+proto.toUpperCase()+' restriction '+mac+':'+port&&s.src==='lan'&&s.dest==='wan'&&s.target==='REJECT'&&fields(s).join(',')==='dest,dest_port,name,proto,src,src_mac,target'
+}
 function v6Config(all:Record<string,UciSection>){
   const lan=all.lan,wan6=all.wan6
   return {lanSupported:lan?.['.type']==='interface'&&lan.proto==='static'&&(lan.ip6assign===undefined||/^\d{1,3}$/.test(str(lan.ip6assign))),
@@ -139,13 +146,32 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
           verify:rows=>!!rows[section]&&routeRow(section,rows[section]!).managed&&Object.entries(values).every(([k,v])=>rows[section]?.[k]===v)}
       })
     },
+    async aclCandidates(){return parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))},
+    async restrictPort(macInput:string,proto:string,portInput:string,remove=false){
+      return tx.run(async()=>{
+        const mac=macInput.toUpperCase(),port=Number(portInput)
+        if(!validFwxMac(mac)||!['tcp','udp'].includes(proto)||!/^\d{1,5}$/.test(portInput)||port<1||port>65535)throw new ApiError('invalid','设备、协议或端口无效')
+        const section='mywrt_acl_'+mac.replaceAll(':','').toLowerCase()+'_'+proto+'_'+port
+        const all=await read('firewall'),zones=Object.values(all).filter(s=>s['.type']==='zone')
+        if(zones.filter(s=>s.name==='lan'&&list(s.network).includes('lan')).length!==1||zones.filter(s=>s.name==='wan'&&list(s.network).includes('wan')).length!==1)throw new ApiError('unsupported','缺少标准 LAN/WAN 区域')
+        if(remove){
+          if(!all[section]||!restrictedRule(section,all[section]!))throw new ApiError('invalid','仅允许删除 MyWrt 创建且未被修改的规则')
+          return {config:'firewall',method:'delete',args:{section},label:'移除设备端口限制',matches:raw=>exactDeltas(raw,'firewall',[['remove',section]]),verify:rows=>!Object.hasOwn(rows,section)}
+        }
+        if(Object.hasOwn(all,section)||!(await this.aclCandidates()).some(l=>l.mac===mac))throw new ApiError('invalid','规则已存在或设备无有效租约')
+        const values={name:'MyWrt '+proto.toUpperCase()+' restriction '+mac+':'+port,src:'lan',dest:'wan',src_mac:mac,proto,dest_port:String(port),target:'REJECT'}
+        return {config:'firewall',method:'add',args:{type:'rule',name:section,values},label:'设备 '+mac+' '+proto+' '+port+' WAN 端口限制',
+          matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'firewall',[[cmd,section,'rule'],...Object.entries(values).map(([k,v])=>['set',section,k,v])])),
+          verify:rows=>!!rows[section]&&restrictedRule(section,rows[section]!)}
+      })
+    },
     async firewall(){
       const all=await read('firewall')
       const d=Object.entries(all).filter(([,s])=>s['.type']==='defaults')
       const defaults=d.length===1?d[0]![1]:null
       return {zones:Object.entries(all).filter(([,s])=>s['.type']==='zone').map(([section,s])=>({section,name:str(s.name),networks:list(s.network),input:str(s.input),output:str(s.output),forward:str(s.forward),masq:str(s.masq)})),
-        rules:Object.entries(all).filter(([,s])=>s['.type']==='rule').slice(0,300).map(([section,s])=>({section,name:str(s.name),src:str(s.src),dest:str(s.dest),proto:list(s.proto),port:list(s.dest_port),target:str(s.target),enabled:str(s.enabled)})),
-        flow:str(defaults?.flow_offloading),hardware:str(defaults?.flow_offloading_hw),canWrite:!!defaults&&named(d[0]![0])&&await configPermissions(client,'firewall',['set'])}
+        rules:Object.entries(all).filter(([,s])=>s['.type']==='rule').slice(0,300).map(([section,s])=>({section,name:str(s.name),src:str(s.src),dest:str(s.dest),proto:list(s.proto),port:list(s.dest_port),target:str(s.target),enabled:str(s.enabled),mac:str(s.src_mac),managed:restrictedRule(section,s)})),
+        canRules:await configPermissions(client,'firewall',['add','delete']),flow:str(defaults?.flow_offloading),hardware:str(defaults?.flow_offloading_hw),canWrite:!!defaults&&named(d[0]![0])&&await configPermissions(client,'firewall',['set'])}
     },
     async offload(enabled:boolean){
       return tx.run(async()=>{

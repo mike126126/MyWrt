@@ -9,12 +9,13 @@ const auth=useAuthStore()
 const v6=ref<Awaited<ReturnType<typeof api.routing.ipv6>>|null>(null),wan=ref<Awaited<ReturnType<typeof api.routing.wan>>|null>(null),routes=ref<Awaited<ReturnType<typeof api.routing.routes>>|null>(null),fw=ref<Awaited<ReturnType<typeof api.routing.firewall>>|null>(null)
 const lan=ref<Awaited<ReturnType<typeof api.routing.lan>>|null>(null),lanPrefix=ref(24),pppUser=ref(''),pppPass=ref('')
 const lp=ref(''),wp=ref(''),proto=ref(''),address=ref(''),mask=ref(''),gateway=ref(''),target=ref(''),metric=ref('100'),ack=ref(false)
+const aclCandidates=ref<Awaited<ReturnType<typeof api.routing.aclCandidates>>>([]),aclMac=ref(''),aclProto=ref('tcp'),aclPort=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){lan.value=null;pppUser.value='';pppPass.value='';v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
+function clear(){aclCandidates.value=[];aclMac.value='';lan.value=null;pppUser.value='';pppPass.value='';v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -24,7 +25,7 @@ async function refresh(){
     else if(props.mode==='wan'){const r=await api.routing.wan();if(active&&auth.canManage){wan.value=r;proto.value=r.proto;address.value=r.address;mask.value=r.mask;gateway.value=r.gateway}}
     else if(props.mode==='lan'){const r=await api.routing.lan();if(active&&auth.canManage){lan.value=r;address.value=r.address;lanPrefix.value=r.prefix}}
     else if(props.mode==='route'){const r=await api.routing.routes();if(active&&auth.canManage)routes.value=r}
-    else{const r=await api.routing.firewall();if(active&&auth.canManage)fw.value=r}
+    else{const r=await api.routing.firewall();if(active&&auth.canManage)fw.value=r;if(props.mode==='acl'){const a=await api.routing.aclCandidates();if(active&&auth.canManage)aclCandidates.value=a}}
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active)busy.value=false}
 }
@@ -55,7 +56,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
     </div>
     <template v-else>
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
-      <label v-if="v6||wan||lan||routes||mode==='fastnat'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
+      <label v-if="v6||wan||lan||routes||mode==='fastnat'||mode==='acl'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
       <template v-if="v6">
         <p class="sub">仅调整已有静态 LAN 的 IPv6 分配长度及 DHCPv6 WAN 的请求前缀；不创建接口、不保证 ISP 分配结果。</p>
         <label>LAN 分配长度<select v-model="lp" :disabled="busy||!v6.lanSupported||!v6.canWrite"><option value="">请选择</option><option v-for="n in ['0','48','56','60','64']" :key="n" :value="n">{{ n }}</option></select></label>
@@ -103,7 +104,14 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         </template>
         <template v-else>
           <p class="sub">实际 UCI 通信规则配置，最多 300 项，不等同于运行中的 nftables 规则。</p>
-          <div v-for="r in fw.rules" :key="r.section" class="entry"><b>{{ r.name||r.section }}</b><div>{{ r.src||'任意' }} → {{ r.dest||'任意' }} · {{ r.proto.join(', ')||'默认' }} · {{ r.port.join(', ')||'任意' }} · {{ r.target||'未知' }}</div><small>{{ r.enabled==='0'?'配置关闭':'未明确关闭' }}</small></div>
+          <div v-for="r in fw.rules" :key="r.section" class="entry"><b>{{ r.name||r.section }}</b><div>{{ r.src||'任意' }} → {{ r.dest||'任意' }} · {{ r.proto.join(', ')||'默认' }} · {{ r.port.join(', ')||'任意' }} · {{ r.target||'未知' }}</div><small>{{ r.enabled==='0'?'配置关闭':'未明确关闭' }}</small><button v-if="r.managed" class="pill" :disabled="busy||!ack||!fw.canRules" @click="perform(()=>api.routing.restrictPort(r.mac,r.proto[0]!,r.port[0]!,true))">临时移除</button></div>
+          <div v-if="fw.canRules" class="entry">
+            <p class="sub">只新增标准 LAN→WAN 的指定设备 TCP/UDP 目的端口拒绝规则，不改变管理服务或其他规则；已有放行和代理可能绕过。</p>
+            <label>设备<select v-model="aclMac"><option value="">请选择</option><option v-for="d in aclCandidates" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option></select></label>
+            <label>协议<select v-model="aclProto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+            <label>目的端口<input v-model="aclPort" inputmode="numeric"></label>
+            <button class="primary" :disabled="busy||!ack||!aclMac||!aclPort" @click="perform(()=>api.routing.restrictPort(aclMac,aclProto,aclPort))">临时新增拒绝规则</button>
+          </div>
         </template>
       </template>
     </template>

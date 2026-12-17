@@ -18,16 +18,34 @@ export function speedResult(raw:unknown){
     throw new ApiError('invalid','iperf3 未返回完整测速结果')
   return {sentBps:Number(sent.bits_per_second),receivedBps:Number(received.bits_per_second),bytes:Number(received.bytes),seconds:Number(received.seconds),retransmits:bounded(sent.retransmits)}
 }
+const cronCommands={vnstat:'/etc/init.d/vnstat reload',nlbwmon:'/etc/init.d/nlbwmon reload'} as const
+export type CronAction=keyof typeof cronCommands
+export function managedCronLine(action:CronAction,hour:number,minute:number){
+  if(!Object.hasOwn(cronCommands,action)||!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(minute)||minute<0||minute>59)throw new ApiError('invalid','计划任务参数无效')
+  return minute+' '+hour+' * * * '+cronCommands[action]+' # mywrt-'+action
+}
+export function editManagedCron(raw:string,action:CronAction,hour:number,minute:number,remove:boolean){
+  if(raw.length>65536||raw.includes('\0')||typeof remove!=='boolean')throw new ApiError('invalid','计划任务格式不支持')
+  const next=managedCronLine(action,hour,minute)
+  const lines=raw.split('\n'),suffix=' # mywrt-'+action
+  const matches=lines.map((l,i)=>({l,i})).filter(x=>x.l.endsWith(suffix))
+  if(matches.length>1||matches.some(x=>!/^\d{1,2} \d{1,2} \* \* \* /.test(x.l)||x.l!==managedCronLine(action,Number(x.l.split(' ')[1]),Number(x.l.split(' ')[0]))))throw new ApiError('invalid','发现非标准 MyWrt 任务，不覆盖')
+  if(remove){if(matches.length!==1)throw new ApiError('invalid','任务不存在');lines.splice(matches[0]!.i,1);return lines.join('\n')}
+  if(matches.length){lines[matches[0]!.i]=next;return lines.join('\n')}
+  if(raw.length&&!raw.endsWith('\n'))return raw+'\n'+next+'\n'
+  return raw+next+'\n'
+}
 export function cronOverview(raw:string){
   if(raw.length>65536)throw new ApiError('invalid','计划任务文件过大')
-  const rows:{line:number;schedule:string;recognized:boolean}[]=[]
+  const rows:{line:number;schedule:string;recognized:boolean;managed?:CronAction}[]=[]
   for(const [i,line] of raw.split(/\r?\n/).entries()){
     const s=line.trim()
     if(!s||s.startsWith('#'))continue
     const parts=s.split(/\s+/)
     // Only display schedule fields. Command text may contain secrets.
     const valid=parts.length>=6&&parts.slice(0,5).every(v=>/^[0-9*?,\/-]{1,32}$/.test(v))
-    rows.push({line:i+1,schedule:valid?parts.slice(0,5).join(' '):'非标准任务或环境设置',recognized:valid})
+    const managed=(Object.keys(cronCommands) as CronAction[]).find(a=>{try{return s===managedCronLine(a,Number(parts[1]),Number(parts[0]))}catch{return false}})
+    rows.push({line:i+1,schedule:valid?parts.slice(0,5).join(' '):'非标准任务或环境设置',recognized:valid,...(managed?{managed}:{})})
   }
   return rows
 }
@@ -61,6 +79,26 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
       const r=await client.callRead<{data?:unknown}>('file','read',{path:'/etc/crontabs/root'})
       if(typeof r.data!=='string')throw new ApiError('invalid','计划任务数据无效')
       return cronOverview(r.data)
+    },
+    async changeTask(action:CronAction,hour:number,minute:number,remove:boolean){
+      return tx.guardUpdate(async()=>{
+        const sid=await check(),path='/etc/crontabs/root',command='/etc/init.d/cron'
+        if(!await client.checkAccess('file',path,'read')||!await client.checkAccess('file',path,'write')||
+          !await client.checkAccess('ubus','file','write')||!await client.checkAccess('ubus','file','exec')||
+          !(await client.checkAccess('file',command+' reload','exec')||await client.checkAccess('file',command,'exec')))throw new ApiError('permission','缺少原生计划任务权限')
+        const read=async()=>{const r=await client.callRead<{data?:unknown}>('file','read',{path});if(typeof r.data!=='string')throw new ApiError('invalid','计划任务内容无效');return r.data}
+        if(!remove){
+          const r=await client.callRead<Record<string,unknown>>('rc','list',{name:action,skip_running_check:true})
+          if(!Object.hasOwn(r,action))throw new ApiError('unsupported','未安装指定计量服务')
+        }
+        const before=await read(),next=editManagedCron(before,action,hour,minute,remove)
+        if(next===before||await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','任务未变化或已被其他会话修改')
+        await client.callWrite('file','write',{path,data:next},{timeout:15000})
+        if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','计划文件写入结果不明确，请检查原生页面')
+        const r=await client.callWrite<{code?:unknown}>('file','exec',{command,params:['reload']},{timeout:15000})
+        if(r.code!==0||await read()!==next)throw new ApiError('invalid','文件已写入但重载未核对，请检查原生页面')
+        return cronOverview(next)
+      })
     },
     async rebootAllowed(){return client.mode==='router'&&client.isAuthenticated&&await client.checkAccess('ubus','system','reboot')},
     async reboot(){
