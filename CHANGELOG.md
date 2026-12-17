@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add searchable paginated installed-package inventory and weekday selection for guarded managed maintenance jobs; preserve existing daily cron entries and unrelated commands.
+
 - Add FWX work mode and existing AP MAC-deny list editing.
 - Add native optional accounting/iperf package installation and feed index refresh without exposing credentials.
 - Add native FWX application category time, current/history records, online/offline events, custom feature and library summaries.

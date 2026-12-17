@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {packageCommand,feedHosts} from '@/api/optional-packages'
+import {packageCommand,feedHosts,packageInventory,searchInventory} from '@/api/optional-packages'
 describe('Native package boundaries',()=>{
  it('limits mutating operations to known packages',()=>{
    expect(packageCommand('install','vnstat2')).toBe('/usr/libexec/package-manager-call install vnstat2')
@@ -9,4 +9,19 @@ describe('Native package boundaries',()=>{
  it('redacts source secrets',()=>{
    expect(feedHosts('src/gz example https://user:secret@example.com/token/path?a=secret\n# https://ignored.test')).toEqual(['https://example.com'])
  })
+})
+
+describe('Installed package inventory',()=>{
+  it('sorts and deduplicates actual packages and searches names or versions',()=>{
+    const data=packageInventory({package_manager:'apk',packages:[{name:'z-tool',version:'1.0-r1'},{name:'a-tool',version:'2.0-r2'},{name:'a-tool',version:'2.0-r2'}]})
+    expect(data.rows.map(r=>r.name)).toEqual(['a-tool','z-tool'])
+    expect(searchInventory(data.rows,'R2',1).rows.map(r=>r.name)).toEqual(['a-tool'])
+    expect(searchInventory(data.rows,'',99,1)).toMatchObject({page:2,pages:2,count:2,rows:[{name:'z-tool',version:'1.0-r1'}]})
+    expect(searchInventory(data.rows,'absent',1).count).toBe(0)
+  })
+  it('rejects invalid or conflicting records rather than reporting an empty list',()=>{
+    expect(()=>packageInventory({package_manager:'unknown',packages:[]})).toThrow()
+    expect(()=>packageInventory({package_manager:'apk',packages:[null]})).toThrow()
+    expect(()=>packageInventory({package_manager:'apk',packages:[{name:'x',version:'a'},{name:'x',version:'b'}]})).toThrow()
+  })
 })

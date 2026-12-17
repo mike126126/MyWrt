@@ -20,16 +20,29 @@ export function speedResult(raw:unknown){
 }
 const cronCommands={vnstat:'/etc/init.d/vnstat reload',nlbwmon:'/etc/init.d/nlbwmon reload'} as const
 export type CronAction=keyof typeof cronCommands
-export function managedCronLine(action:CronAction,hour:number,minute:number){
-  if(!Object.hasOwn(cronCommands,action)||!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(minute)||minute<0||minute>59)throw new ApiError('invalid','计划任务参数无效')
-  return minute+' '+hour+' * * * '+cronCommands[action]+' # mywrt-'+action
+export function cronDays(days:readonly number[]){
+  if(!Array.isArray(days)||!days.length||days.length>7||days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(days).size!==days.length)
+    throw new ApiError('invalid','请选择有效且不重复的星期')
+  return days.length===7?'*':[...days].sort((a,b)=>a-b).join(',')
 }
-export function editManagedCron(raw:string,action:CronAction,hour:number,minute:number,remove:boolean){
+const everyDay=[0,1,2,3,4,5,6] as const
+export function managedCronLine(action:CronAction,hour:number,minute:number,days:readonly number[]=everyDay){
+  if(!Object.hasOwn(cronCommands,action)||!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(minute)||minute<0||minute>59)throw new ApiError('invalid','计划任务参数无效')
+  return minute+' '+hour+' * * '+cronDays(days)+' '+cronCommands[action]+' # mywrt-'+action
+}
+function parseManagedCron(line:string,action:CronAction){
+  const parts=line.split(' ')
+  try{
+    const days=parts[4]==='*'?[...everyDay]:parts[4]?.split(',').map(Number)??[]
+    return line===managedCronLine(action,Number(parts[1]),Number(parts[0]),days)?{hour:Number(parts[1]),minute:Number(parts[0]),days}:null
+  }catch{return null}
+}
+export function editManagedCron(raw:string,action:CronAction,hour:number,minute:number,remove:boolean,days:readonly number[]=everyDay){
   if(raw.length>65536||raw.includes('\0')||typeof remove!=='boolean')throw new ApiError('invalid','计划任务格式不支持')
-  const next=managedCronLine(action,hour,minute)
+  const next=managedCronLine(action,hour,minute,days)
   const lines=raw.split('\n'),suffix=' # mywrt-'+action
   const matches=lines.map((l,i)=>({l,i})).filter(x=>x.l.endsWith(suffix))
-  if(matches.length>1||matches.some(x=>!/^\d{1,2} \d{1,2} \* \* \* /.test(x.l)||x.l!==managedCronLine(action,Number(x.l.split(' ')[1]),Number(x.l.split(' ')[0]))))throw new ApiError('invalid','发现非标准 MyWrt 任务，不覆盖')
+  if(matches.length>1||matches.some(x=>!parseManagedCron(x.l,action)))throw new ApiError('invalid','发现非标准 MyWrt 任务，不覆盖')
   if(remove){if(matches.length!==1)throw new ApiError('invalid','任务不存在');lines.splice(matches[0]!.i,1);return lines.join('\n')}
   if(matches.length){lines[matches[0]!.i]=next;return lines.join('\n')}
   if(raw.length&&!raw.endsWith('\n'))return raw+'\n'+next+'\n'
@@ -44,7 +57,7 @@ export function cronOverview(raw:string){
     const parts=s.split(/\s+/)
     // Only display schedule fields. Command text may contain secrets.
     const valid=parts.length>=6&&parts.slice(0,5).every(v=>/^[0-9*?,\/-]{1,32}$/.test(v))
-    const managed=(Object.keys(cronCommands) as CronAction[]).find(a=>{try{return s===managedCronLine(a,Number(parts[1]),Number(parts[0]))}catch{return false}})
+    const managed=(Object.keys(cronCommands) as CronAction[]).find(a=>{return !!parseManagedCron(s,a)})
     rows.push({line:i+1,schedule:valid?parts.slice(0,5).join(' '):'非标准任务或环境设置',recognized:valid,...(managed?{managed}:{})})
   }
   return rows
@@ -80,7 +93,7 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
       if(typeof r.data!=='string')throw new ApiError('invalid','计划任务数据无效')
       return cronOverview(r.data)
     },
-    async changeTask(action:CronAction,hour:number,minute:number,remove:boolean){
+    async changeTask(action:CronAction,hour:number,minute:number,remove:boolean,days:readonly number[]=everyDay){
       return tx.guardUpdate(async()=>{
         const sid=await check(),path='/etc/crontabs/root',command='/etc/init.d/cron'
         if(!await client.checkAccess('file',path,'read')||!await client.checkAccess('file',path,'write')||
@@ -91,7 +104,7 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
           const r=await client.callRead<Record<string,unknown>>('rc','list',{name:action,skip_running_check:true})
           if(!Object.hasOwn(r,action))throw new ApiError('unsupported','未安装指定计量服务')
         }
-        const before=await read(),next=editManagedCron(before,action,hour,minute,remove)
+        const before=await read(),next=editManagedCron(before,action,hour,minute,remove,days)
         if(next===before||await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','任务未变化或已被其他会话修改')
         await client.callWrite('file','write',{path,data:next},{timeout:15000})
         if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','计划文件写入结果不明确，请检查原生页面')

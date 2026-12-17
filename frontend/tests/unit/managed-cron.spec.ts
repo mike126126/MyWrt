@@ -11,3 +11,16 @@ describe('Managed cron operations',()=>{
     expect(()=>managedCronLine('vnstat',24,0)).toThrow()
   })
 })
+
+describe('Weekly maintenance schedule',()=>{
+  it('sorts selected weekdays and recognizes old daily and new weekly jobs',()=>{
+    const old='0 3 * * * /etc/init.d/vnstat reload # mywrt-vnstat\n'
+    const weekly=editManagedCron(old,'vnstat',4,15,false,[5,1,3])
+    expect(weekly).toBe('15 4 * * 1,3,5 /etc/init.d/vnstat reload # mywrt-vnstat\n')
+    expect(cronOverview(weekly)[0]?.managed).toBe('vnstat')
+    expect(editManagedCron(weekly,'vnstat',0,0,true)).toBe('')
+    expect(()=>managedCronLine('vnstat',3,0,[])).toThrow()
+    expect(()=>managedCronLine('vnstat',3,0,[1,1])).toThrow()
+    expect(()=>editManagedCron('0 3 * * 1-5 /etc/init.d/vnstat reload # mywrt-vnstat\n','vnstat',3,0,false)).toThrow()
+  })
+})

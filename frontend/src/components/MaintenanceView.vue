@@ -10,7 +10,8 @@ const host=ref(''),port=ref('5201'),direction=ref<'upload'|'download'>('download
 const ack=ref(false),busy=ref(false),error=ref(''),message=ref(''),allowed=ref(false)
 const result=ref<Awaited<ReturnType<typeof api.maintenance.speed>>|null>(null)
 const tasks=ref<Awaited<ReturnType<typeof api.maintenance.tasks>>|null>(null)
-const taskAction=ref<CronAction>('vnstat'),taskTime=ref('03:00')
+const taskAction=ref<CronAction>('vnstat'),taskTime=ref('03:00'),taskDays=ref([0,1,2,3,4,5,6])
+const week=['日','一','二','三','四','五','六']
 let active=true
 function clear(){result.value=null;tasks.value=null;ack.value=false;allowed.value=false}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
@@ -27,7 +28,7 @@ async function refresh(){
   })
 }
 function speed(){if(!ack.value)return;void run(async()=>{result.value=null;const r=await api.maintenance.speed(host.value,port.value,direction.value,rate.value);if(active&&auth.canManage)result.value=r})}
-function saveTask(remove=false){if(!ack.value)return;const [h,m]=taskTime.value.split(':').map(Number);void run(async()=>{const r=await api.maintenance.changeTask(taskAction.value,h!,m!,remove);if(active&&auth.canManage){tasks.value=r;message.value='已核对计划文件并完成原生 cron 重载，实际调度仍需验证。';ack.value=false}})}
+function saveTask(remove=false){if(!ack.value)return;const [h,m]=taskTime.value.split(':').map(Number);void run(async()=>{const r=await api.maintenance.changeTask(taskAction.value,h!,m!,remove,remove?[0,1,2,3,4,5,6]:taskDays.value);if(active&&auth.canManage){tasks.value=r;message.value='已核对计划文件并完成原生 cron 重载，实际调度仍需验证。';ack.value=false}})}
 function reboot(){
   if(!ack.value||!allowed.value)return
   void run(async()=>{
@@ -60,14 +61,15 @@ onBeforeUnmount(()=>{active=false;clear()})
       </div>
     </template>
     <template v-else-if="mode==='tasks'">
-      <p class="sub">读取路由器 root crontab 实际计划，只展示计划时间，不显示可能包含秘密的命令。支持每日 vnStat/nlbwmon 维护任务增改删，不展示或执行任意命令。其他任务保留原生管理。</p>
+      <p class="sub">读取路由器 root crontab 实际计划，只展示计划时间，不显示可能包含秘密的命令。支持按星期选择 vnStat/nlbwmon 维护任务执行日期，不展示或执行任意命令。其他任务保留原生管理。</p>
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
       <div v-for="t in tasks??[]" :key="t.line" class="row between line"><small>第 {{ t.line }} 行</small><span>{{ t.schedule }}{{ t.managed?' · MyWrt '+t.managed:'' }}</span></div>
       <div v-if="tasks" class="entry">
         <label>维护服务<select v-model="taskAction"><option value="vnstat">vnStat 重载</option><option value="nlbwmon">nlbwmon 重载</option></select></label>
-        <label>每天（路由器当地时间）<input v-model="taskTime" type="time"></label>
+        <label>执行时间（路由器当地时间）<input v-model="taskTime" type="time"></label>
+        <div class="row" style="flex-wrap:wrap"><label v-for="(day,i) in week" :key="i"><input v-model="taskDays" type="checkbox" :value="i" :disabled="busy">周{{ day }}</label></div>
         <label class="row"><input v-model="ack" type="checkbox">确认修改 MyWrt 管理的任务，保留其他任务</label>
-        <button class="primary" :disabled="busy||!ack||!taskTime" @click="saveTask()">保存每日任务</button>
+        <button class="primary" :disabled="busy||!ack||!taskTime||!taskDays.length" @click="saveTask()">保存计划任务</button>
         <button class="pill" :disabled="busy||!ack||!tasks.some(t=>t.managed===taskAction)" @click="saveTask(true)">移除该任务</button>
       </div>
       <p v-if="tasks&&!tasks.length" class="sub">没有计划任务。</p>
