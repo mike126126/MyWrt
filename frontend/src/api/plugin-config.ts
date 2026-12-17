@@ -1,10 +1,12 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
 import {configPermissions,exactDeltas,uciValues,type UciTransaction} from './uci-transaction'
+import {parseLeaseCandidates} from './reservations'
+import {validFwxMac} from './fwx-control'
 type Value=boolean|string|null
 export interface PluginFlag {label:string;value:Value}
-export interface PluginAccessRow {section:string;editable:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
-export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean}
+export interface PluginAccessRow {section:string;editable:boolean;managed:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
+export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean;canAddRemove?:boolean}
 const flag=(v:unknown):boolean|null=>v==='1'||v===1||v===true?true:v==='0'||v===0||v===false?false:null
 const mode=(v:unknown,allowed:string[]):string|null=>typeof v==='string'&&allowed.includes(v)?v:null
 const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
@@ -39,7 +41,7 @@ export function parseNikki(raw:unknown):PluginSummary {
   const acl=Object.entries(rows).map(([section,v])=>({section,s:obj(v)})).filter(r=>r.s?.['.type']==='lan_access_control')
     .sort((a,b)=>Number(a.s?.['.index']??0)-Number(b.s?.['.index']??0))
   const rules=acl.slice(0,100).map(({section,s})=>({
-    section,editable:!!editableNikkiRule(section,s),
+    section,editable:!!editableNikkiRule(section,s),managed:!!editableNikkiRule(section,s)&&/^mywrt_nikki_[0-9a-f]{12}$/.test(section)&&section==='mywrt_nikki_'+editableNikkiRule(section,s)!.mac.replaceAll(':','').toLowerCase(),
     enabled:flag(s?.enabled),dns:flag(s?.dns),proxy:flag(s?.proxy),
     macs:list(s?.mac,/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/),
     ipv4:list(s?.ip,/^[0-9.]{7,15}$/),
@@ -88,7 +90,39 @@ export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
       }
       const result=config==='nikki'?parseNikki({values:all}):config==='fwx'?parseOaf({values:all}):parseTailscale({values:all})
       result.canEdit=config==='nikki'&&await configPermissions(client,'nikki',['set'])
+      result.canAddRemove=config==='nikki'&&await configPermissions(client,'nikki',['add','delete'])
       return result
+    },
+    async nikkiCandidates(){
+      return parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))
+    },
+    async addNikkiRule(macInput:string,dns:boolean,proxy:boolean){
+      return tx.run(async()=>{
+        const mac=macInput.toUpperCase()
+        if(!validFwxMac(mac)||typeof dns!=='boolean'||typeof proxy!=='boolean')throw new ApiError('invalid','无效 MAC 或开关')
+        const all=uciValues(await client.callRead('uci','get',{config:'nikki',type:'lan_access_control'}))
+        const leases=parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))
+        if(!leases.some(l=>l.mac===mac))throw new ApiError('invalid','目标没有唯一有效 DHCP 租约')
+        // Preserve existing order, reject any rule that already names the MAC.
+        if(Object.values(all).some(s=>s.mac!==undefined&&list(s.mac,/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/).some(m=>m.toUpperCase()===mac)))throw new ApiError('invalid','MAC 已在规则中，请使用现有规则')
+        const section='mywrt_nikki_'+mac.replaceAll(':','').toLowerCase()
+        if(Object.hasOwn(all,section))throw new ApiError('invalid','规则名称冲突')
+        const values={enabled:'1',mac:[mac],dns:dns?'1':'0',proxy:proxy?'1':'0'}
+        return {config:'nikki',verifyType:'lan_access_control',method:'add',args:{type:'lan_access_control',name:section,values},
+          label:'新增 Nikki 设备规则 '+mac,
+          matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'nikki',[[cmd,section,'lan_access_control'],['set',section,'enabled','1'],['list-add',section,'mac',mac],['set',section,'dns',values.dns],['set',section,'proxy',values.proxy]])),
+          verify:rows=>{const r=editableNikkiRule(section,rows[section]);return !!r&&r.mac===mac&&r.dns===dns&&r.proxy===proxy}}
+      })
+    },
+    async removeNikkiRule(section:string,macInput:string){
+      return tx.run(async()=>{
+        const mac=macInput.toUpperCase()
+        const all=uciValues(await client.callRead('uci','get',{config:'nikki',type:'lan_access_control'}))
+        const before=editableNikkiRule(section,all[section])
+        if(!validFwxMac(mac)||!before||before.mac!==mac||section!=='mywrt_nikki_'+mac.replaceAll(':','').toLowerCase())throw new ApiError('invalid','只允许移除 MyWrt 创建且结构未变化的规则')
+        return {config:'nikki',verifyType:'lan_access_control',method:'delete',args:{section},label:'移除 Nikki 设备规则 '+mac,
+          matches:raw=>exactDeltas(raw,'nikki',[['remove',section]]),verify:rows=>!Object.hasOwn(rows,section)}
+      })
     },
     async setNikkiRule(section:string,mac:string,oldDns:boolean,oldProxy:boolean,dns:boolean,proxy:boolean){
       return tx.run(async()=>{

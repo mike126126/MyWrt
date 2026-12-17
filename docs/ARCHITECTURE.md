@@ -84,3 +84,5 @@ Harbor 文件写入使用已有 native ACL，固定 mktemp/mv/mkdir/rm/rmdir 参
 网络扩展限定现有接口及简单 schema，WAN 静态地址要求网关同子网且不与 LAN 重叠；不改物理设备、PPPoE 凭据，切换 DHCP 保留旧静态字段。IPv6 仅编辑现有前缀选项；静态路由只新增明确网段经 LAN 内网关、拒绝默认路由及 LAN 重叠；卸载仅允许关闭以避免代理/过滤兼容风险。真实 netifd/firewall4 运行效果需设备测试。
 
 系统维护使用原生 ACL，计量服务启停仅限已知名称、执行后必须核对 running；重启只发送原生 system.reboot，不自动重试、不声称设备已经重启。计划任务不显示可能包含秘密的命令，不提供任意 shell 执行。iperf3 使用固定参数、显式授权目标与速率上限、原生 file.exec ACL，不自动安装或请求公共测速站。
+
+Nikki 可追加单 MAC 独立规则及移除 MyWrt 规则，保留既有顺序，不改变订阅、代理配置文件或授权信息。Tailscale 固定 status --json 命令投影有限运行状态，现有 ACL 未授权时不可用，非登录或配网管理。

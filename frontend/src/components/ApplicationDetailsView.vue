@@ -6,10 +6,12 @@ import type { DiscoveredApplication } from '@/types/models'
 import { ApiError,describeError } from '@/api/errors'
 import type {PluginSummary,PluginAccessRow} from '@/api/plugin-config'
 import { safeNativePluginPath } from '@/features/native-compat'
+import TailnetStatusView from './TailnetStatusView.vue'
 const props=defineProps<{app:DiscoveredApplication}>()
 const rows=ref<Awaited<ReturnType<typeof api.applications.serviceStatus>>>([]),loading=ref(false),error=ref('')
 const config=ref<PluginSummary|null>(null),configError=ref('')
 const auth=useAuthStore()
+const adding=ref(false),candidate=ref(''),candidates=ref<Awaited<ReturnType<typeof api.pluginConfig.nikkiCandidates>>>([]),ack=ref(false)
 const selected=ref<PluginAccessRow|null>(null),dns=ref(false),proxy=ref(false),busy=ref(false),message=ref('')
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
@@ -26,6 +28,17 @@ async function perform(fn:()=>Promise<unknown>,msg:string){
   catch(e){if(active)configError.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!configError.value)await refresh()}}
 }
+async function beginAdd(){
+  if(busy.value||loading.value||pending.value||!config.value?.canAddRemove)return
+  selected.value=null;adding.value=true;ack.value=false;dns.value=true;proxy.value=true;candidate.value=''
+  try{candidates.value=await api.pluginConfig.nikkiCandidates();if(!active)candidates.value=[]}catch(e){configError.value=e instanceof ApiError?e.message:describeError(e)}
+}
+function saveAdd(){
+  if(!adding.value||!ack.value||!candidate.value)return
+  const mac=candidate.value
+  void perform(()=>api.pluginConfig.addNikkiRule(mac,dns.value,proxy.value),'已临时追加规则，请验证实际 DNS 与代理后确认。')
+  adding.value=false
+}
 function save(){
   const r=selected.value
   if(!r||r.dns===null||r.proxy===null||!r.macs[0])return
@@ -35,7 +48,7 @@ let ctrl:AbortController|null=null
 const fmt=(v:boolean|string|null)=>v===null?'未知':v===true?'启用':v===false?'关闭':v
 async function refresh(){
   if(busy.value||!active||!auth.canManage||auth.isMockMode)return
-  selected.value=null
+  selected.value=null;adding.value=false;ack.value=false;candidates.value=[]
   ctrl?.abort();const c=new AbortController();ctrl=c;loading.value=true;error.value='';configError.value='';config.value=null
   try{
     const [service,settings]=await Promise.allSettled([api.applications.serviceStatus(props.app.initScripts??[],c.signal),api.pluginConfig.read(props.app.id,c.signal)])
@@ -75,25 +88,40 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();co
     <h3>{{ config.kind==='nikki'?'Nikki 代理与 DNS 配置':config.kind==='tailscale'?'Tailscale 服务配置':'FWX / OpenAppFilter 配置' }}</h3>
     <p class="sub">以下是实际 UCI 配置值，不是运行效果。未知版本或无权限不推断。</p>
     <div v-for="f in config.flags" :key="f.label" class="row between line"><small>{{ f.label }}</small><b>{{ fmt(f.value) }}</b></div>
-    <p v-if="config.kind==='tailscale'" class="sub">仅显示标准 OpenWrt 软件包配置，不读取 state 文件、认证密钥或 Tailnet 节点清单。</p>
+    <p v-if="config.kind==='tailscale'" class="sub">仅显示标准 OpenWrt 软件包配置，不读取 state 文件或认证密钥。</p>
     <template v-if="config.kind==='nikki'">
       <h3>LAN 访问控制规则（配置顺序）</h3>
-      <p class="sub">代理关闭不代表设备禁网。仅支持编辑已有启用的单 MAC 规则的 DNS 与代理开关，不新增、删除或调整顺序。</p>
+      <p class="sub">代理关闭不代表设备禁网。支持单 MAC 开关编辑、追加 MyWrt 规则及移除 MyWrt 规则。不调整现有顺序，前面的 IP/MAC 或通配规则可能优先匹配。</p>
       <div v-for="(r,i) in config.rules" :key="r.section" class="entry">
         <b>规则 {{ i+1 }} · {{ fmt(r.enabled) }}</b>
         <div class="sub">{{ [...r.macs,...r.ipv4,...r.ipv6].join(' / ')||'无已识别的地址条件' }}</div>
         <div>DNS：{{ fmt(r.dns) }} · 代理：{{ fmt(r.proxy) }}</div>
         <button v-if="r.editable&&config.canEdit" class="pill" :disabled="busy||loading||!!pending" @click="edit(r)">编辑开关</button>
+        <button v-if="r.managed&&config.canAddRemove" class="pill" :disabled="busy||loading||!!pending" @click="edit(r);adding=false;ack=false">选择规则操作</button>
       </div>
-      <div v-if="selected&&!pending" class="entry">
+      <button v-if="config.canAddRemove&&!pending" class="pill" :disabled="busy||loading" @click="beginAdd">新增单 MAC 规则</button>
+      <div v-if="adding&&!pending" class="entry">
+        <label>设备<select v-model="candidate"><option value="">请选择</option><option v-for="d in candidates" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option></select></label>
+        <label class="row"><input v-model="dns" type="checkbox">DNS 接管</label>
+        <label class="row"><input v-model="proxy" type="checkbox">代理</label>
+        <label class="row"><input v-model="ack" type="checkbox">确认追加规则并验证实际匹配效果</label>
+        <button class="primary" :disabled="busy||!ack||!candidate" @click="saveAdd">临时追加</button>
+        <button class="pill" :disabled="busy" @click="adding=false">取消</button>
+      </div>
+      <div v-if="selected&&!pending&&!adding" class="entry">
         <b>{{ selected.macs.join(', ') }}</b>
         <label class="row"><input v-model="dns" type="checkbox" :disabled="busy">DNS 接管</label>
         <label class="row"><input v-model="proxy" type="checkbox" :disabled="busy">代理</label>
         <button class="primary" :disabled="busy||loading||(dns===selected.dns&&proxy===selected.proxy)" @click="save">临时应用</button>
+        <template v-if="selected.managed&&config.canAddRemove">
+          <label class="row"><input v-model="ack" type="checkbox">确认移除该 MyWrt 规则</label>
+          <button class="pill" :disabled="busy||!ack||!selected.macs[0]" @click="perform(()=>api.pluginConfig.removeNikkiRule(selected!.section,selected!.macs[0]!),'已临时移除，请核对实际匹配效果')">临时移除</button>
+        </template>
         <button class="pill" :disabled="busy" @click="selected=null">取消</button>
       </div>
       <p v-if="config.truncated" class="sub">仅展示前 100 条配置规则。</p>
     </template>
   </div>
+  <TailnetStatusView v-if="app.id==='tailscale'" />
   <a v-if="safeNativePluginPath(app.luciPath)" class="primary" :href="safeNativePluginPath(app.luciPath)">打开插件管理</a>
 </template>

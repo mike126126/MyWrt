@@ -465,3 +465,12 @@ calluci apply '{"rollback":true,"timeout":10}'
 calluci rollback '{}'
 calluci revert '{"config":"network"}'
 echo 'Pinned real rpcd: WAN static protocol, IPv6 prefix and route delta/rollback: PASS'
+
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"nikki\",\"read\"],[\"nikki\",\"write\"]]}"
+calluci add '{"config":"nikki","type":"lan_access_control","name":"mywrt_nikki_020000000002","values":{"enabled":"1","mac":["02:00:00:00:00:02"],"dns":"1","proxy":"0"}}'
+calluci changes '{}' | python3 -c 'import json,sys;v=json.load(sys.stdin)["changes"];n="mywrt_nikki_020000000002";d=v["nikki"];assert set(v)=={"nikki"} and len(d)==5 and (["set",n,"lan_access_control"] in d or ["add",n,"lan_access_control"] in d) and ["list-add",n,"mac","02:00:00:00:00:02"] in d and all(["set",n,k,x] in d for k,x in {"enabled":"1","dns":"1","proxy":"0"}.items()),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci rollback '{}'
+calluci revert '{"config":"nikki"}'
+echo 'Pinned real rpcd: Nikki append delta and rollback: PASS'

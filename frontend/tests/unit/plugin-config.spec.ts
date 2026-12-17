@@ -30,3 +30,9 @@ it('projects only supported Tailscale settings without state or authentication m
   expect(JSON.stringify(r)).not.toContain('secret')
   expect(()=>parseTailscale({values:{}})).toThrow()
 })
+
+it('recognizes only exact MyWrt Nikki ownership',()=>{
+  const base={'.type':'lan_access_control',enabled:'1',mac:['02:00:00:00:00:01'],dns:'0',proxy:'1'}
+  const r=parseNikki({values:{config:{'.type':'config'},proxy:{'.type':'proxy'},mywrt_nikki_020000000001:base,other:base}})
+  expect(r.rules.map(v=>v.managed)).toEqual([true,false])
+})

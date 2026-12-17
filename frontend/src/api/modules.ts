@@ -14,6 +14,7 @@ import {createFwxApi} from './fwx-control'
 import {createHarborMutationApi} from './harbor-mutation'
 import {createRoutingApi} from './routing-config'
 import {createMaintenanceApi} from './maintenance'
+import {createTailnetApi} from './tailnet'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -532,6 +533,7 @@ export function createApiModules(client: ApiClient) {
     maintenance: createMaintenanceApi(client,transaction),
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
+    tailnet: createTailnetApi(client),
     packages,
     diagnostics,
     probes: createProbeApi(client),

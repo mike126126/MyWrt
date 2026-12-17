@@ -54,6 +54,8 @@ export function safeNativePluginPath(value: string | undefined): string | undefi
 
 // Only an installed plugin with a detected native menu route can be opened.
 const PLUGIN_FEATURES: Readonly<Record<string, readonly string[]>> = {
+  visits: ['fwx-appfilter','openappfilter'],
+  history: ['fwx-appfilter','openappfilter'],
   record: ['fwx-appfilter','openappfilter'],
   recordwhite: ['fwx-appfilter','openappfilter'],
   macwhite: ['fwx-appfilter','openappfilter'],
