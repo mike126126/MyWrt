@@ -40,11 +40,19 @@ export function supportedChannels(raw:unknown,band:string){
     if(!r||typeof r.channel!=='number'||!Number.isInteger(r.channel)||r.channel<1||r.channel>233||typeof r.mhz!=='number'||r.restricted!==false)continue
     // 20 MHz only; exclude DFS and special 5 GHz ranges. The kernel's current
     // regulatory result must explicitly permit use; never change country here.
-    if(Array.isArray(r.flags)&&r.flags.some((f:unknown)=>['NO_20MHZ','NO_IR','INDOOR_ONLY','NO_HE'].includes(String(f))))continue
+    if(Array.isArray(r.flags)&&r.flags.some((f:unknown)=>['NO_20MHZ','NO_IR','INDOOR_ONLY','NO_HE'].includes(String(f).toUpperCase())))continue
     if(band==='2g'&&r.channel<=13&&r.mhz===2407+5*r.channel)result.add(String(r.channel))
-    if(band==='5g'&&[36,40,44,48,149,153,157,161,165].includes(r.channel)&&r.mhz===5000+5*r.channel&&r.band===5&&Array.isArray(r.flags)&&r.flags.every((f:unknown)=>['NO_10MHZ','NO_HT40+','NO_HT40-','NO_80MHZ','NO_160MHZ'].includes(String(f))))result.add(String(r.channel))
+    if(band==='5g'&&[36,40,44,48,149,153,157,161,165].includes(r.channel)&&r.mhz===5000+5*r.channel&&r.band===5&&Array.isArray(r.flags)&&r.flags.every((f:unknown)=>['NO_10MHZ','NO_HT40+','NO_HT40-','NO_80MHZ','NO_160MHZ'].includes(String(f).toUpperCase())))result.add(String(r.channel))
   }
   return [...result].sort((a,b)=>Number(a)-Number(b))
+}
+export function supportedWidths(raw:unknown,band:string,mode:string){
+  const modes=(raw as {htmodes?:unknown}|null)?.htmodes
+  if(!Array.isArray(modes)||modes.length>64||!['2g','5g','6g'].includes(band))return []
+  const family=mode.match(/^(HT|VHT|HE|EHT)(?:20|40|80|160|320)$/)?.[1]
+  if(!family||band==='6g'&&!['HE','EHT'].includes(family)||band==='2g'&&family==='VHT')return []
+  const widths=band==='2g'||family==='HT'?[20,40]:band==='6g'&&family==='EHT'?[20,40,80,160,320]:[20,40,80,160]
+  return widths.map(w=>family+w).filter(v=>modes.includes(v))
 }
 export function roamingProjection(s:UciSection){
   const flags=['ieee80211k','rrm_neighbor_report','rrm_beacon_report','bss_transition'] as const
@@ -95,7 +103,16 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
       if(!await client.checkAccess('ubus','iwinfo','freqlist'))return []
       return supportedChannels(await client.callRead('iwinfo','freqlist',{device:section}),str(s.band))
     },
-    async setRadio(section:string,disabled:boolean,autoChannel:boolean,fixedChannel=''){
+    async radioAdvanced(section:string){
+      const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'})),s=rows[section]
+      if(!nameOk(section)||!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||!['2g','5g','6g'].includes(str(s.band))||! /^[A-Z]{2}$/.test(str(s.country))||s.country==='00')return {widths:[] as string[],dfs:null as boolean|null,auto:false}
+      const band=str(s.band),ap=Object.values(await read()).filter(v=>v.device===section&&v.disabled!=='1')
+      if(band==='6g'&&(!ap.length||ap.some(v=>v.mode!=='ap'||v.encryption!=='sae'||v.ieee80211w!=='2')))return {widths:[] as string[],dfs:null as boolean|null,auto:false}
+      if(!await client.checkAccess('ubus','iwinfo','info'))return {widths:[] as string[],dfs:null as boolean|null,auto:false}
+      const info=await client.callRead('iwinfo','info',{device:section})
+      return {widths:supportedWidths(info,band,str(s.htmode)),dfs:band==='5g'?bool(s.acs_exclude_dfs):null,auto:s.channel==='auto'}
+    },
+    async setRadio(section:string,disabled:boolean,autoChannel:boolean,fixedChannel='',width='',excludeDfs:boolean|null=null){
       return tx.run(async()=>{
         if(!nameOk(section)||typeof disabled!=='boolean'||typeof autoChannel!=='boolean')throw new ApiError('invalid','无效射频设置')
         const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'})),s=rows[section]
@@ -104,6 +121,12 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         if(disabled!==(s.disabled==='1'))values.disabled=disabled?'1':'0'
         if(fixedChannel){if(autoChannel||!(await this.channels(section)).includes(fixedChannel))throw new ApiError('unsupported','信道不在当前射频支持范围');if(s.channel!==fixedChannel)values.channel=fixedChannel}
         if(autoChannel&&s.channel!=='auto')values.channel='auto'
+        if(width||excludeDfs!==null){
+          const adv=await this.radioAdvanced(section)
+          if(fixedChannel||(!autoChannel&&!adv.auto))throw new ApiError('unsupported','高级带宽/DFS 策略仅支持自动信道，由原生驱动执行监管检查')
+          if(width){if(!adv.widths.includes(width))throw new ApiError('unsupported','带宽不在当前无线制式的硬件能力内');if(s.htmode!==width)values.htmode=width}
+          if(excludeDfs!==null){if(typeof excludeDfs!=='boolean'||adv.dfs===null)throw new ApiError('unsupported','仅修改现有明确保存的 5 GHz DFS 自动选频策略');if(adv.dfs!==excludeDfs)values.acs_exclude_dfs=excludeDfs?'1':'0'}
+        }
         if(!Object.keys(values).length)throw new ApiError('invalid','没有配置变化')
         return {config:'wireless',verifyType:'wifi-device',method:'set',args:{section,values},label:'无线射频 '+section,
           matches:raw=>exactDeltas(raw,'wireless',Object.entries(values).map(([k,v])=>['set',section,k,v])),
@@ -178,6 +201,7 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         if(hidden!==(row.hidden===true))values.hidden=hidden?'1':'0'
         if(row.guest&&isolate!==(row.isolated===true))values.isolate=isolate?'1':'0'
         const chosen=encryption||row.encryption
+        if(chosen!==row.encryption){const radios=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}));if(!radios[row.device]||radios[row.device]?.band==='6g')throw new ApiError('unsupported','6 GHz 或未知射频的加密切换保留原生配置')}
         if(chosen!==row.encryption){if(!row.keyEditable||!supportedEncryption(chosen)||!key)throw new ApiError('invalid','切换个人加密模式必须输入新的合法密码');values.encryption=chosen}
         if(key){
           if(!row.keyEditable||!validWifiKey(key)||(chosen!=='psk2'&&key.length===64))throw new ApiError('invalid','仅支持现有 WPA2/WPA3 个人模式的合法新密码')

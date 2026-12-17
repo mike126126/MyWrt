@@ -10,6 +10,7 @@ const state=ref<Awaited<ReturnType<typeof api.wireless.read>>|null>(null)
 const selected=ref<WirelessRow|null>(null),ssid=ref(''),hidden=ref(false),isolate=ref(false),ack=ref(false),key=ref(''),encryption=ref(''),toggleAp=ref<WirelessRow|null>(null)
 const radios=ref<Awaited<ReturnType<typeof api.wireless.radios>>|null>(null),radio=ref(''),radioDisabled=ref(false),auto=ref(false)
 const roaming=ref<Awaited<ReturnType<typeof api.wireless.roaming>>|null>(null),roamSection=ref(''),roamK=ref(false),roamV=ref(false)
+const radioAdvanced=ref<Awaited<ReturnType<typeof api.wireless.radioAdvanced>>|null>(null),width=ref(''),dfsChoice=ref('')
 const channels=ref<string[]>([]),fixedChannel=ref(''),channelError=ref('')
 const guest=ref<Awaited<ReturnType<typeof api.wireless.guestOptions>>|null>(null),guestDevice=ref(''),guestSsid=ref(''),guestKey=ref(''),creating=ref(false)
 const busy=ref(false),error=ref(''),message=ref('')
@@ -18,7 +19,7 @@ const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-no
 const rows=computed(()=>state.value?.rows.filter(r=>!props.guestOnly||r.guest)??[])
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){state.value=null;roaming.value=null;roamSection.value='';selected.value=null;toggleAp.value=null;encryption.value='';ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
+function clear(){state.value=null;roaming.value=null;roamSection.value='';selected.value=null;toggleAp.value=null;encryption.value='';ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];radioAdvanced.value=null;width.value='';dfsChoice.value='';fixedChannel.value='';channelError.value=''}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -40,7 +41,7 @@ async function perform(fn:()=>Promise<unknown>,msg:string){
 }
 async function chooseRadio(section:string,disabled:boolean){
   radio.value=section;radioDisabled.value=disabled;auto.value=false;ack.value=false;channels.value=[];fixedChannel.value='';channelError.value='';busy.value=true
-  try{const rows=await api.wireless.channels(section);if(active&&auth.canManage&&radio.value===section)channels.value=rows}catch(e){if(active)channelError.value=describeError(e)}finally{if(active)busy.value=false}
+  try{const [rows,adv]=await Promise.allSettled([api.wireless.channels(section),api.wireless.radioAdvanced(section)]);if(active&&auth.canManage&&radio.value===section){if(rows.status==='fulfilled')channels.value=rows.value;if(adv.status==='fulfilled')radioAdvanced.value=adv.value}}catch(e){if(active)channelError.value=describeError(e)}finally{if(active)busy.value=false}
 }
 function save(){
   const r=selected.value
@@ -87,10 +88,11 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         </div>
         <div v-if="radio" class="entry">
           <label class="row"><input v-model="radioDisabled" type="checkbox">禁用射频</label>
-          <label class="row"><input v-model="auto" type="checkbox" @change="fixedChannel=''">使用自动信道</label>
+          <label class="row"><input v-model="auto" type="checkbox" @change="fixedChannel='';width='';dfsChoice=''">使用自动信道</label>
           <p v-if="channelError" class="sub">{{ channelError }}</p><label v-if="channels.length&&!auto">固定信道（实际硬件支持的 2.4/5 GHz 非 DFS 20 MHz）<select v-model="fixedChannel"><option value="">保持现状</option><option v-for="c in channels" :key="c">{{ c }}</option></select></label>
+          <template v-if="radioAdvanced&&(auto||radioAdvanced.auto)&&!fixedChannel"><label v-if="radioAdvanced.widths.length">自动信道带宽<select v-model="width"><option value="">保持现状</option><option v-for="w in radioAdvanced.widths" :key="w">{{ w }}</option></select></label><label v-if="radioAdvanced.dfs!==null">5 GHz DFS 自动选频<select v-model="dfsChoice"><option value="">保持现状</option><option value="exclude">排除 DFS</option><option value="allow">允许原生 DFS/CAC</option></select></label><p class="sub">保留国家码和无线制式；DFS 由驱动执行雷达检查，6 GHz 仅在现有 SAE+PMF 配置满足条件时调整自动选频带宽。不得视为固定 DFS 信道支持。</p></template>
           <label class="row"><input v-model="ack" type="checkbox">已准备备用管理连接</label>
-          <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto,fixedChannel),'临时应用射频配置')">临时应用</button>
+          <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto,fixedChannel,width,dfsChoice?dfsChoice==='exclude':null),'临时应用射频配置')">临时应用</button>
         </div>
       </template>
       <div v-if="!guestOnly&&roaming" class="entry">

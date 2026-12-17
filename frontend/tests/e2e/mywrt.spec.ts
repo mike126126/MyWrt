@@ -24,6 +24,8 @@ const MIME: Record<string, string> = {
 
 let mywrtSelected = true
 let rootUnresponsive = false
+let workerRevision = ''
+let failPrecache = false
 
 function startStaticServer(routes: Record<string, string>, production = false): Promise<{ server: Server; url: string }> {
   return new Promise((resolvePromise) => {
@@ -45,9 +47,11 @@ function startStaticServer(routes: Record<string, string>, production = false): 
         res.writeHead(200, pathname === '/'
           ? { 'Content-Type': 'text/html; charset=utf-8', 'X-MyWrt-Shell': '1', 'Cache-Control': 'no-store' }
           : { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' })
-        res.end(readFileSync(join(dir, pathname === '/' ? 'index.html' : 'sw.js')))
+        const body=readFileSync(join(dir, pathname === '/' ? 'index.html' : 'sw.js'),'utf8')
+        res.end(production&&pathname==='/mywrt-sw.js'&&workerRevision?body.replace(/const CACHE_VERSION = "[0-9a-f]+"/,'const CACHE_VERSION = "'+workerRevision+'"'):body)
         return
       }
+      if(production&&failPrecache&&pathname==='/luci-static/mywrt/index.html'){res.writeHead(503);res.end('temporary update failure');return}
       if (pathname === '/ubus' || pathname.startsWith('/cgi-bin/luci')) {
         res.writeHead(200, { 'Content-Type': 'text/plain' })
         res.end('native endpoint')
@@ -468,4 +472,23 @@ test('Unresponsive router root has a bounded local-shell fallback', async ({ pag
   } finally {
     rootUnresponsive = false
   }
+})
+
+test('PWA update keeps the old shell on failed precache and stages a verified replacement',async({page,context})=>{
+  try{
+    await page.goto(prodUrl+'/',{waitUntil:'networkidle'})
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller)
+    const old=await page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))
+    expect(old).toHaveLength(1)
+    workerRevision='fffffffffffffff1';failPrecache=true
+    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update();const worker=reg.installing;if(worker&&worker.state!=='redundant')await new Promise<void>(resolve=>{worker.addEventListener('statechange',()=>{if(worker.state==='redundant'||worker.state==='installed')resolve()})})})
+    await expect.poll(()=>page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))).toEqual(old)
+    failPrecache=false;workerRevision='fffffffffffffff2'
+    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()})
+    await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true)
+    expect(await page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))).toEqual(expect.arrayContaining([...old,'mywrt-static-fffffffffffffff2']))
+    await context.setOffline(true)
+    await page.reload({waitUntil:'domcontentloaded'})
+    await expect(page.getByText('离线 · 无法连接路由器。',{exact:false})).toBeVisible()
+  }finally{await context.setOffline(false);workerRevision='';failPrecache=false}
 })

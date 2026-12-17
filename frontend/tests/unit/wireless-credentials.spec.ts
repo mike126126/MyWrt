@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {validWifiKey,projectWireless,supportedChannels,roamingProjection} from '@/api/wireless-config'
+import {validWifiKey,projectWireless,supportedChannels,roamingProjection,supportedWidths} from '@/api/wireless-config'
 describe('Wireless credential boundaries',()=>{
   it('validates new keys without projecting current secret',()=>{
     expect(validWifiKey('12345678')).toBe(true)
@@ -25,4 +25,11 @@ it('offers only explicitly permitted non-DFS 5 GHz 20 MHz channels',()=>{
 it('projects k/v separately from fast transition and rejects unknown flags',()=>{
  expect(roamingProjection({ieee80211k:'1',rrm_neighbor_report:'1',bss_transition:'0',ieee80211r:'1'})).toEqual({k:true,neighbor:true,beacon:false,v:false,ft:true,known:true})
  expect(roamingProjection({bss_transition:'custom'}).known).toBe(false)
+})
+
+it('uses only the current hardware-reported width family and recognizes native lowercase flags',()=>{
+ expect(supportedWidths({htmodes:['HE20','HE80','EHT320','VHT160']},'5g','HE20')).toEqual(['HE20','HE80'])
+ expect(supportedWidths({htmodes:['EHT20','EHT320']},'6g','EHT20')).toEqual(['EHT20','EHT320'])
+ expect(supportedWidths({htmodes:['VHT20']},'6g','VHT20')).toEqual([])
+ expect(supportedChannels({results:[{band:5,channel:36,mhz:5180,restricted:false,flags:['no_80mhz']},{band:5,channel:40,mhz:5200,restricted:false,flags:['no_ir']}]},'5g')).toEqual(['36'])
 })
