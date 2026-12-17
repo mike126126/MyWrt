@@ -175,8 +175,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(3, '应用中心', 3, 0, [
     ['installed', '已安装应用', '查询已安装软件包与服务状态（只读）', 'installed', 'available'],
-    ['market', '发现应用', '浏览可安装的软件包', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
-    ['feeds', '软件源管理', '查看软件源与更新索引', 'planned-write', 'not-implemented', 'v0.1.0-alpha.5'],
+    ['market', '发现应用', 'MyWrt 可选计量与测速工具安装', 'configuration', 'available'],
+    ['feeds', '软件源管理', '实际来源主机与原生索引更新', 'configuration', 'available'],
   ]),
   buildGroup(3, '应用识别与特征库', 10, 2, [
     ['feature', '在线特征库', '当前特征库状态及兼容更新', 'configuration', 'available'],

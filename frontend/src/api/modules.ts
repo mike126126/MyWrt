@@ -19,6 +19,7 @@ import {createTailnetApi} from './tailnet'
 import {createRestoreApi} from './restore'
 import {createFirmwareApi} from './firmware'
 import {createFwxRecordsApi} from './fwx-records'
+import {createOptionalPackagesApi} from './optional-packages'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -543,6 +544,7 @@ export function createApiModules(client: ApiClient) {
     restore: createRestoreApi(client,transaction),
     firmware: createFirmwareApi(client,transaction),
     packages,
+    optionalPackages: createOptionalPackagesApi(client,transaction),
     diagnostics,
     probes: createProbeApi(client),
     telemetry,

@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add native optional accounting/iperf package installation and feed index refresh without exposing credentials.
 - Add native FWX application category time, current/history records, online/offline events, custom feature and library summaries.
 - Add explicit native firmware validation and flash flow, plus capability-gated factory reset; no force or actual destructive CI actions.
 - Add standard Tailscale daemon settings editor and separately confirmed service restart.
