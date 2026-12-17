@@ -190,6 +190,7 @@ export interface DiscoveredApplication {
   running: boolean | null
   initScripts?: string[]
   luciPath?: string
+  nativeMenuPaths?: string[]
   iconIndex: number
 }
 

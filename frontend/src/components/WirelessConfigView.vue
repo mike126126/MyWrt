@@ -9,6 +9,7 @@ const auth=useAuthStore()
 const state=ref<Awaited<ReturnType<typeof api.wireless.read>>|null>(null)
 const selected=ref<WirelessRow|null>(null),ssid=ref(''),hidden=ref(false),isolate=ref(false),ack=ref(false),key=ref(''),encryption=ref(''),toggleAp=ref<WirelessRow|null>(null)
 const radios=ref<Awaited<ReturnType<typeof api.wireless.radios>>|null>(null),radio=ref(''),radioDisabled=ref(false),auto=ref(false)
+const roaming=ref<Awaited<ReturnType<typeof api.wireless.roaming>>|null>(null),roamSection=ref(''),roamK=ref(false),roamV=ref(false)
 const channels=ref<string[]>([]),fixedChannel=ref(''),channelError=ref('')
 const guest=ref<Awaited<ReturnType<typeof api.wireless.guestOptions>>|null>(null),guestDevice=ref(''),guestSsid=ref(''),guestKey=ref(''),creating=ref(false)
 const busy=ref(false),error=ref(''),message=ref('')
@@ -17,12 +18,12 @@ const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-no
 const rows=computed(()=>state.value?.rows.filter(r=>!props.guestOnly||r.guest)??[])
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){state.value=null;selected.value=null;toggleAp.value=null;encryption.value='';ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
+function clear(){state.value=null;roaming.value=null;roamSection.value='';selected.value=null;toggleAp.value=null;encryption.value='';ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
   busy.value=true;error.value='';selected.value=null
-  try{const [r,a,g]=await Promise.allSettled([api.wireless.read(),api.wireless.radios(),props.guestOnly?api.wireless.guestOptions():Promise.resolve(null)]);if(active&&auth.canManage){if(r.status==='fulfilled')state.value=r.value;else throw r.reason;if(a.status==='fulfilled')radios.value=a.value;if(g.status==='fulfilled')guest.value=g.value}}
+  try{const [r,a,g,m]=await Promise.allSettled([api.wireless.read(),api.wireless.radios(),props.guestOnly?api.wireless.guestOptions():Promise.resolve(null),props.guestOnly?Promise.resolve(null):api.wireless.roaming()]);if(active&&auth.canManage){if(r.status==='fulfilled')state.value=r.value;else throw r.reason;if(a.status==='fulfilled')radios.value=a.value;if(g.status==='fulfilled')guest.value=g.value;if(m.status==='fulfilled')roaming.value=m.value}}
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active)busy.value=false}
 }
@@ -47,6 +48,8 @@ function save(){
   const nextKey=key.value;key.value=''
   void perform(()=>api.wireless.edit(r,ssid.value,hidden.value,isolate.value,nextKey,encryption.value),'临时配置已应用；请确认无线连接正常后保留。')
 }
+function chooseRoam(section:string){const r=roaming.value?.rows.find(r=>r.section===section);roamSection.value=section;roamK.value=r?.k??false;roamV.value=r?.v??false;ack.value=false}
+function saveRoam(){const r=roaming.value?.rows.find(r=>r.section===roamSection.value);if(!r||!ack.value)return;const {k,neighbor,beacon,v,ft,known}=r;void perform(()=>api.wireless.setRoaming(r.section,{k,neighbor,beacon,v,ft,known},roamK.value,roamV.value),'临时应用漫游辅助，请验证后确认')}
 function saveGuest(){if(!ack.value)return;const k=guestKey.value;guestKey.value='';void perform(()=>api.wireless.createGuest(guestDevice.value,guestSsid.value,k),'临时访客 AP 已应用，请验证隔离和网络')}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
 onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
@@ -90,6 +93,12 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
           <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto,fixedChannel),'临时应用射频配置')">临时应用</button>
         </div>
       </template>
+      <div v-if="!guestOnly&&roaming" class="entry">
+        <h3>漫游辅助（802.11k/v）</h3>
+        <p class="sub">需完整 hostapd/wpad 及客户端支持。不会自动配置跨 AP 邻居数据库、802.11r 密钥或漫游控制器；保留现有 802.11r 状态。</p>
+        <div v-for="r in roaming.rows" :key="r.section" class="line"><b>{{ r.ssid }}</b><div>k {{ r.k?'开':'关' }} · v {{ r.v?'开':'关' }} · r {{ r.ft?'开':'关' }}</div><button v-if="roaming.canWrite&&r.known" class="pill" :disabled="busy" @click="chooseRoam(r.section)">设置 k/v</button></div>
+        <div v-if="roamSection"><label class="row"><input v-model="roamK" type="checkbox">802.11k 邻居与信标报告</label><label class="row"><input v-model="roamV" type="checkbox">802.11v BSS 转换</label><label class="row"><input v-model="ack" type="checkbox">准备备用管理连接</label><button class="primary" :disabled="busy||!ack" @click="saveRoam">临时应用</button><button class="pill" :disabled="busy" @click="roamSection=''">取消</button></div>
+      </div>
       <template v-if="guestOnly&&guest">
         <button v-if="guest.ready&&guest.canWrite&&guest.radios.length" class="pill" :disabled="busy" @click="creating=true;ack=false">新增访客 AP</button>
         <p v-else class="sub">新建 AP 需要已有独立 guest 网络、拒绝入站/转发的 guest 防火墙区域和 DHCP；不自动改变网络拓扑。</p>

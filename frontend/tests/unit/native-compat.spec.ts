@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { discoverApplications } from '@/api/parsers'
-import { pluginFeaturePath, safeNativePluginPath } from '@/features/native-compat'
+import { pluginFeaturePath, safeNativePluginPath, examNativePaths } from '@/features/native-compat'
 
 describe('Native plugin route detection', () => {
   it('requires a real menu and installed package, never guesses from package alone', () => {
@@ -24,4 +24,10 @@ it('recognizes split FWX packages without inventing a menu', () => {
   const path = '/cgi-bin/luci/admin/fwx'
   expect(pluginFeaturePath('appfilter', discoverApplications(packages, {}, [path]))).toBe(path)
   expect(pluginFeaturePath('appfilter', discoverApplications(packages, {}, []))).toBeUndefined()
+})
+
+it('lists only installed exam plugin menu descendants, even without a root action',()=>{
+ const root='/cgi-bin/luci/admin/fwx/exam',paths=[root+'/questions',root+'/scores',root+'2/other',root+'/../evil',root+'/bad?token=x']
+ expect(examNativePaths(discoverApplications([{name:'luci-app-fwx-exam',version:'1'}],{},paths))).toEqual([root+'/questions',root+'/scores'])
+ expect(examNativePaths(discoverApplications([],{},paths))).toEqual([])
 })

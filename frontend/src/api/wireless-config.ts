@@ -46,6 +46,11 @@ export function supportedChannels(raw:unknown,band:string){
   }
   return [...result].sort((a,b)=>Number(a)-Number(b))
 }
+export function roamingProjection(s:UciSection){
+  const flags=['ieee80211k','rrm_neighbor_report','rrm_beacon_report','bss_transition'] as const
+  const known=flags.every(k=>s[k]===undefined||s[k]==='0'||s[k]==='1')
+  return {k:s.ieee80211k==='1',neighbor:s.rrm_neighbor_report==='1',beacon:s.rrm_beacon_report==='1',v:s.bss_transition==='1',ft:s.ieee80211r==='1',known}
+}
 export function createWirelessApi(client:ApiClient,tx:UciTransaction){
   const read=async()=>uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-iface'}))
   return {
@@ -130,6 +135,23 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
         return {config:'wireless',verifyType:'wifi-iface',method:'add',args:{type:'wifi-iface',name:section,values},label:'新增访客 AP '+ssid,
           matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'wireless',[[cmd,section,'wifi-iface'],...Object.entries(values).map(([k,v])=>['set',section,k,v])])),
           verify:rows=>rows[section]?.['.type']==='wifi-iface'&&Object.entries(values).every(([k,v])=>rows[section]?.[k]===v)}
+      })
+    },
+    async roaming(){
+      const all=await read(),rows=projectWireless(all)
+      const pkg=await client.callRead<{packages?:{name?:string}[]}>('mywrt','packages')
+      const full=Array.isArray(pkg.packages)&&pkg.packages.some(p=>['wpad','wpad-openssl','wpad-mbedtls','wpad-wolfssl','hostapd','hostapd-openssl','hostapd-mbedtls','hostapd-wolfssl'].includes(p.name??''))
+      return {rows:rows.filter(r=>r.editable&&r.networks[0]==='lan'&&r.keyEditable).map(r=>({section:r.section,ssid:r.ssid,...roamingProjection(all[r.section]!)})),full,canWrite:full&&await configPermissions(client,'wireless',['set'])}
+    },
+    async setRoaming(section:string,before:ReturnType<typeof roamingProjection>,k:boolean,v:boolean){
+      return tx.run(async()=>{
+        const current=await this.roaming(),s=(await read())[section],r=current.rows.find(r=>r.section===section)
+        if(!current.canWrite||!r||!s||!r.known||typeof k!=='boolean'||typeof v!=='boolean'||JSON.stringify(roamingProjection(s))!==JSON.stringify(before))throw new ApiError('unsupported','需要完整 hostapd/wpad、标准 AP 和已核对的漫游配置')
+        const values={ieee80211k:k?'1':'0',rrm_neighbor_report:k?'1':'0',rrm_beacon_report:k?'1':'0',bss_transition:v?'1':'0'}
+        const delta=Object.entries(values).filter(([key,val])=>s[key]!==val)
+        if(!delta.length)throw new ApiError('invalid','没有变化')
+        return {config:'wireless',verifyType:'wifi-iface',method:'set',args:{section,values:Object.fromEntries(delta)},label:'无线 802.11k/v '+section,
+          matches:raw=>exactDeltas(raw,'wireless',delta.map(([key,val])=>['set',section,key,val])),verify:rows=>rows[section]?.['.type']==='wifi-iface'&&Object.entries(values).every(([key,val])=>rows[section]?.[key]===val)&&rows[section]?.ieee80211r===s.ieee80211r}
       })
     },
     async setApEnabled(section:string,before:boolean,next:boolean){

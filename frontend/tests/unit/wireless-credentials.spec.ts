@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {validWifiKey,projectWireless,supportedChannels} from '@/api/wireless-config'
+import {validWifiKey,projectWireless,supportedChannels,roamingProjection} from '@/api/wireless-config'
 describe('Wireless credential boundaries',()=>{
   it('validates new keys without projecting current secret',()=>{
     expect(validWifiKey('12345678')).toBe(true)
@@ -20,4 +20,9 @@ it('limits fixed-channel choices to explicitly unrestricted hardware results',()
 
 it('offers only explicitly permitted non-DFS 5 GHz 20 MHz channels',()=>{
   expect(supportedChannels({results:[{band:5,channel:36,mhz:5180,restricted:false,flags:[]},{band:5,channel:52,mhz:5260,restricted:false,flags:[]},{band:5,channel:40,mhz:5200,restricted:false,flags:['NO_IR']},{band:5,channel:149,mhz:5745,restricted:false,flags:['NO_80MHZ']},{band:5,channel:44,mhz:5220,restricted:false}]},'5g')).toEqual(['36','149'])
+})
+
+it('projects k/v separately from fast transition and rejects unknown flags',()=>{
+ expect(roamingProjection({ieee80211k:'1',rrm_neighbor_report:'1',bss_transition:'0',ieee80211r:'1'})).toEqual({k:true,neighbor:true,beacon:false,v:false,ft:true,known:true})
+ expect(roamingProjection({bss_transition:'custom'}).known).toBe(false)
 })

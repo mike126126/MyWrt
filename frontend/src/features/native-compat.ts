@@ -71,6 +71,11 @@ const PLUGIN_FEATURES: Readonly<Record<string, readonly string[]>> = {
   wrong: ['fwx-exam'], examadv: ['fwx-exam'],
 }
 
+export function examNativePaths(apps:DiscoveredApplication[]){
+  const app=apps.find(a=>a.id==='fwx-exam'&&a.status==='available')
+  const root='/cgi-bin/luci/admin/fwx/exam'
+  return [...new Set((app?.nativeMenuPaths??[]).filter(p=>safeNativePluginPath(p)&&(p===root||p.startsWith(root+'/'))))].sort()
+}
 export function pluginFeaturePath(featureId: string, apps: DiscoveredApplication[]): string | undefined {
   const candidates = Object.hasOwn(PLUGIN_FEATURES, featureId) ? PLUGIN_FEATURES[featureId] : []
   for (const id of candidates ?? []) {

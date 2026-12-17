@@ -23,7 +23,7 @@ import OptionalPackagesView from './OptionalPackagesView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
-import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
+import { nativeFeaturePath, pluginFeaturePath, examNativePaths } from '@/features/native-compat'
 import { pwaState, applyPwaUpdate, promptPwaInstall } from '@/pwa/register'
 import { useAuthStore } from '@/stores/auth'
 import { useRouterDataStore } from '@/stores/routerData'
@@ -54,6 +54,8 @@ const nativePath = computed(() => activeFeature.value
   ? pluginFeaturePath(activeFeature.value.id, data.applications) ?? nativeFeaturePath(activeFeature.value.id)
   : undefined)
 
+const examPaths=computed(()=>examNativePaths(data.applications))
+const isExamFeature=computed(()=>!!activeFeature.value&&['exam','quiz','scores','wrong','examadv'].includes(activeFeature.value.id))
 const activeApplication = computed(() => {
   const modal=ui.modal
   return modal.kind==='application'?data.applications.find(a=>a.id===modal.id):undefined
@@ -442,6 +444,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <!-- MyWrt Online Update -->
         <template v-else-if="activeFeature.mode === 'update'">
           <OnlineUpgradeView />
+        </template>
+
+        <template v-else-if="isExamFeature">
+          <p class="sub">答题模块使用本机已安装插件的原生管理页面。仅展示实际发现的菜单，不推断题库、成绩或放行接口。</p>
+          <div v-for="path in examPaths" :key="path" class="entry row between">
+            <span>{{ path.split('/').slice(5).join(' / ')||'答题管理' }}</span><a :href="path" class="link">打开</a>
+          </div>
+          <p v-if="!examPaths.length" class="banner">未检测到可用的答题插件菜单，请检查固件插件及账号权限。</p>
         </template>
 
         <!-- Native LuCI compatibility: original functionality, MyWrt theme. -->

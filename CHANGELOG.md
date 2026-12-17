@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add detected native exam submenu access and guarded 802.11k/v roaming helper configuration for standard LAN APs with full hostapd/wpad.
+
 - Extend hardware-gated 20 MHz channel selection to explicit non-DFS 5 GHz channels; delete previously disabled recognized custom HTTPS feeds only.
 
 - Add guarded simple private LAN subnet migration on independent management interface, dependency preflight, and isolated Linux kernel IPv4/IPv6 isolation test.

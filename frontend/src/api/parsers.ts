@@ -391,6 +391,7 @@ export function discoverApplications(
       running,
       initScripts: [...entry.initScripts],
       luciPath: matchedPkg && menuPaths.includes(entry.luciPath) ? entry.luciPath : undefined,
+      nativeMenuPaths: matchedPkg ? [...new Set(menuPaths.filter(path=>typeof path==='string'&&/^\/cgi-bin\/luci\/admin\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)&&(path===entry.luciPath||path.startsWith(entry.luciPath+'/'))))].sort().slice(0,128) : [],
       iconIndex: entry.iconIndex,
     }
   })
