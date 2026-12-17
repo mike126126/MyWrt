@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Extend the FWX application-filter editor to preserve and edit up to seven validated weekday/time periods with native API readback; unsupported rules remain protected.
+
 - Add searchable paginated installed-package inventory and weekday selection for guarded managed maintenance jobs; preserve existing daily cron entries and unrelated commands.
 
 - Add FWX work mode and existing AP MAC-deny list editing.

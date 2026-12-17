@@ -40,7 +40,7 @@ export function validateFilter(input:FilterInput):FilterInput{
     (input.mode===1?input.user_mac!=='':!validFwxMac(input.user_mac.toUpperCase()))||
     !Array.isArray(input.app_ids)||!input.app_ids.length||input.app_ids.length>100||!input.app_ids.every(appId)||new Set(input.app_ids).size!==input.app_ids.length||
     !Array.isArray(input.time_rules)||!input.time_rules.length||input.time_rules.length>7)return bad('规则名称、设备、应用 ID 或时间格式无效')
-  for(const t of input.time_rules)if(!Array.isArray(t.weekdays)||!t.weekdays.length||t.weekdays.length>7||new Set(t.weekdays).size!==t.weekdays.length||t.weekdays.some(n=>!Number.isInteger(n)||n<0||n>6)||!time(t.start_time)||!time(t.end_time)||t.start_time>=t.end_time)return bad('时间段须在同一天内且星期有效')
+  for(const t of input.time_rules)if(!t||typeof t!=='object'||!Array.isArray(t.weekdays)||!t.weekdays.length||t.weekdays.length>7||new Set(t.weekdays).size!==t.weekdays.length||t.weekdays.some(n=>!Number.isInteger(n)||n<0||n>6)||!time(t.start_time)||!time(t.end_time)||t.start_time>=t.end_time)return bad('时间段须在同一天内且星期有效')
   return {name:input.name,mode:input.mode,user_mac:input.user_mac.toUpperCase(),enabled:input.enabled,filter_quic:input.filter_quic,time_rules:input.time_rules.map(t=>({weekdays:[...t.weekdays],start_time:t.start_time,end_time:t.end_time})),app_ids:[...input.app_ids]}
 }
 export function parseFilterRules(raw:unknown):FilterRow[]{
