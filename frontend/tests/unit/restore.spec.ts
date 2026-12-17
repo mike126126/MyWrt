@@ -19,3 +19,10 @@ it('accepts additional regular files only when explicitly present in the device 
   expect(()=>validateRestoreEntries([{path:'etc/shadow',size:3,directory:false}],allowed)).toThrow()
   expect(()=>parseNativeBackupList('/etc/../shadow')).toThrow()
 })
+
+it('rejects an archive treating a regular file as a directory in either order',()=>{
+  const files=[{path:'etc/custom',size:1,directory:false},{path:'etc/custom/child',size:1,directory:false}]
+  const allowed=new Set(files.map(e=>e.path))
+  expect(()=>validateRestoreEntries(files,allowed)).toThrow()
+  expect(()=>validateRestoreEntries([...files].reverse(),allowed)).toThrow()
+})

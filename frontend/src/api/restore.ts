@@ -5,6 +5,9 @@ import {noChanges,type UciTransaction} from './uci-transaction'
 const DEST='/tmp/backup.tar.gz'
 const invalid=(s:string):never=>{throw new ApiError('invalid',s)}
 export function validateRestoreEntries(entries:BackupEntry[],allowed?:Set<string>){
+  const kinds=new Map(entries.map(e=>[e.path,e.directory]))
+  if(kinds.size!==entries.length)invalid('备份路径重复')
+  for(const e of entries){const parts=e.path.split('/');for(let i=1;i<parts.length;i++)if(kinds.get(parts.slice(0,i).join('/'))===false)invalid('备份将普通文件作为父目录')}
   if(allowed){
     const files=entries.filter(e=>!e.directory)
     if(!files.length||files.some(e=>!allowed.has(e.path))||entries.some(e=>e.directory&&!files.some(f=>f.path.startsWith(e.path+'/'))))throw new ApiError('unsupported','完整归档必须匹配当前设备原生备份清单')
