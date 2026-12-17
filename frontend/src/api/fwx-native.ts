@@ -77,7 +77,7 @@ export function createFwxNativeApi(client:ApiClient,tx:UciTransaction){
     return parseNativeWhite(await request(methods[mode][0],mode==='recordwhite'?{page:1,page_size:200}:{}))
   }
   const rules=async()=>parseFilterRules(await request('get_filter_rules',{}))
-  async function workMode(){
+  async function workMode():Promise<0|1>{
     const r=nativeFwxData(await request('get_work_mode',{}))
     if(r?.work_mode!==0&&r?.work_mode!==1)throw new ApiError('unsupported','未识别到 FWX 工作模式')
     return r.work_mode
