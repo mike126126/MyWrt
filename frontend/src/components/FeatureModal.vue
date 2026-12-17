@@ -10,6 +10,7 @@ import DeviceConnectionsView from './DeviceConnectionsView.vue'
 import RouterFilesView from './RouterFilesView.vue'
 import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import LocalSettingsView from './LocalSettingsView.vue'
+import WirelessConfigView from './WirelessConfigView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
@@ -357,6 +358,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <LocalSettingsView v-else mode="domains" />
         </template>
 
+        <WirelessConfigView v-else-if="activeFeature.id === 'guest'" guest-only />
+
         <!-- Wireless readonly -->
         <template v-else-if="activeFeature.mode === 'wireless'">
           <template v-if="data.network?.wireless.supported">
@@ -371,6 +374,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div v-else class="banner">
             <span>当前设备未检测到可用 Wi-Fi 硬件或无线配置（例如纯有线设备 Radxa E20C）。</span>
           </div>
+          <WirelessConfigView v-if="activeFeature.id==='wifi'&&data.network?.wireless.supported" />
         </template>
 
         <!-- Installed packages readonly -->

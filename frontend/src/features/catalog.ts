@@ -156,8 +156,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   ]),
   buildGroup(2, '无线网络', 11, 1, [
     ['radio', '无线射频', '频段、信道与带宽（按硬件能力检测）', 'wireless', 'available'],
-    ['wifi', '无线接口', '无线名称与接口状态（当前只读）', 'wireless', 'available'],
-    ['guest', '访客网络', '访客接入与隔离', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['wifi', '无线接口', '现有 AP 名称与隐藏状态配置', 'wireless', 'available'],
+    ['guest', '访客网络', '现有 guest AP 名称及客户端隔离', 'configuration', 'available'],
     ['roam', '接入控制', '按设备管理无线接入权限', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
   buildGroup(2, '防火墙与转发', 4, 2, [

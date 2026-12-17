@@ -368,3 +368,24 @@ calluci rollback '{}'
 calluci revert '{"config":"nikki"}'
 calluci get '{"config":"nikki","type":"lan_access_control"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["fixture_mac"]["dns"]=="0" and v["fixture_mac"]["proxy"]=="1",v'
 echo 'Pinned real rpcd: Nikki scoped read, exact switch delta and rollback: PASS'
+
+# Wireless fixture only. No host Wi-Fi service is started.
+cat > "$fixture/config/wireless" <<'EOF'
+config wifi-iface 'guest'
+	option mode 'ap'
+	option device 'radio0'
+	option network 'guest'
+	option ssid 'Old Guest'
+	option hidden '0'
+	option isolate '0'
+EOF
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"wireless\",\"read\"],[\"wireless\",\"write\"]]}"
+calluci set '{"config":"wireless","section":"guest","values":{"ssid":"New Guest","hidden":"1","isolate":"1"}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert set(v)=={"wireless"} and sorted(v["wireless"])==sorted([["set","guest","ssid","New Guest"],["set","guest","hidden","1"],["set","guest","isolate","1"]]),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci get '{"config":"wireless","type":"wifi-iface"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]["guest"]; assert v["ssid"]=="New Guest" and v["hidden"]=="1" and v["isolate"]=="1",v'
+calluci rollback '{}'
+calluci revert '{"config":"wireless"}'
+calluci get '{"config":"wireless","type":"wifi-iface"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]["guest"]; assert v["ssid"]=="Old Guest" and v["hidden"]=="0" and v["isolate"]=="0",v'
+echo 'Pinned real rpcd: wireless scoped read, exact AP settings and rollback: PASS'

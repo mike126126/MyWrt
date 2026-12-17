@@ -72,3 +72,5 @@ P1 网络专用配置增加现有静态 LAN 子网的 DHCP 地址池（保留网
 Nikki 专用写入使用有限 UCI 类型读取与精确单 MAC 规则校验，明确拒绝未知字段、禁用规则和 IP 条件，只有现存 dns/proxy 两项变化可提交。其他规则不重排。共享事务验证读取可限制为 lan_access_control 类型，避免读取完整配置；原生 ACL 不变。
 
 终端当前连接读取现有 LuCI getConntrackList（不新增权限），先检查实际内核计数上限，仅匹配当前在线唯一 IPv4 的原始方向源/目的地址；不根据代理或 NAT 猜测归属，不将 nlbwmon 累计数误作实时会话。
+
+无线配置仅通过原生 wireless ACL 的 wifi-iface 类型读取，界面投影不保存密码。仅对现有启用 LAN/guest AP 写入 ssid/hidden/guest isolate；拒绝非标准结构、状态变化及无效 UTF-8 长度。实际无线重载与客户端恢复需真机专项验证。
