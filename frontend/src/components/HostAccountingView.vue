@@ -38,21 +38,21 @@ onBeforeUnmount(()=>{ctrl?.abort();result.value=null})
     </div>
     <DeviceConnectionsView v-if="view==='connections'" />
     <template v-else>
-    <p class="sub">nlbwmon 当前记账周期真实记录，按 MAC 汇总；未知 MAC 按 IP 区分。计量范围由已安装服务决定，不是实时速率或当前活跃会话。</p>
-    <button class="link" :disabled="loading" @click="load">{{ loading?'读取中…':'刷新' }}</button>
-    <p v-if="error" class="banner error">{{ error }}</p>
-    <p v-else-if="result&&!result.available" class="banner">{{ accountingReason(result.reason) }}。可在原生软件包管理中自行配置计量服务；MyWrt 不自动安装或启动。</p>
-    <template v-else-if="result?.available">
-      <input v-model="query" type="search" placeholder="搜索 MAC / IP / 设备名称" aria-label="筛选计量设备">
-      <p class="sub">共 {{ result.rows.length }} 个计量条目，显示前 100 项。无法识别条目：{{ result.omitted }}。</p>
-      <div v-for="r in rows" :key="r.key" class="entry">
-        <b>{{ deviceName(r.mac)||r.mac||r.key }}</b>
-        <small class="sub">{{ r.ips.join(', ') }}</small>
-        <div class="row between line"><span>下载 {{ formatBytes(r.rx) }}</span><span>上传 {{ formatBytes(r.tx) }}</span></div>
-        <small>累计连接 {{ r.connections }}</small>
-      </div>
-      <p v-if="!rows.length" class="sub">当前计量周期没有匹配记录。</p>
-    </template>
+      <p class="sub">nlbwmon 当前记账周期真实记录，按 MAC 汇总；未知 MAC 按 IP 区分。计量范围由已安装服务决定，不是实时速率或当前活跃会话。</p>
+      <button class="link" :disabled="loading" @click="load">{{ loading?'读取中…':'刷新' }}</button>
+      <p v-if="error" class="banner error">{{ error }}</p>
+      <p v-else-if="result&&!result.available" class="banner">{{ accountingReason(result.reason) }}。可在原生软件包管理中自行配置计量服务；MyWrt 不自动安装或启动。</p>
+      <template v-else-if="result?.available">
+        <input v-model="query" type="search" placeholder="搜索 MAC / IP / 设备名称" aria-label="筛选计量设备">
+        <p class="sub">共 {{ result.rows.length }} 个计量条目，显示前 100 项。无法识别条目：{{ result.omitted }}。</p>
+        <div v-for="r in rows" :key="r.key" class="entry">
+          <b>{{ deviceName(r.mac)||r.mac||r.key }}</b>
+          <small class="sub">{{ r.ips.join(', ') }}</small>
+          <div class="row between line"><span>下载 {{ formatBytes(r.rx) }}</span><span>上传 {{ formatBytes(r.tx) }}</span></div>
+          <small>累计连接 {{ r.connections }}</small>
+        </div>
+        <p v-if="!rows.length" class="sub">当前计量周期没有匹配记录。</p>
+      </template>
     </template>
   </template>
 </template>
