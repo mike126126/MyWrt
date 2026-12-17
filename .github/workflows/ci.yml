@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install shellcheck
-        run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck
+        run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck nftables iproute2 iputils-ping
       - name: ShellCheck all shell scripts
         run: |
           shellcheck -x \
@@ -88,6 +88,8 @@ jobs:
           grep -F 'iifname "br-lan" ether saddr 02:11:22:33:44:55 counter drop' /tmp/mywrt-isolation.nft
           test "$(sh backend/bin/mywrt isolation render 01:11:22:33:44:55 br-lan)" = '{"ok":false}'
           test "$(sh backend/bin/mywrt isolation render 02:11:22:33:44:55 '../etc')" = '{"ok":false}'
+      - name: Verify real kernel early isolation in isolated network namespaces
+        run: sudo sh scripts/tests/test-isolation-kernel.sh
       - name: Validate JSON adapters, ACL, and ucode plugin static checks
         run: |
           node -e '

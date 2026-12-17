@@ -139,3 +139,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - P0 新增 firewall4 专用强制网关隔离：独立 inet prerouting priority -310 MAC+LAN 入口规则，先于 Nikki mangle/dstnat；新建前核验有效租约、关闭流量卸载、原生权限、nft -c，原生 UCI include 临时应用与回滚。会阻断选定设备的网关 IP/DNS/DHCP/管理，不保证同层 LAN、其他网关或硬件旁路，不在安装时自动启用。生成文件保留以支持回滚，最多 128 份；系统升级后需核对文件是否保留。实机验证必需。
 
 - 强制隔离确认前增加运行规则精确核对；FWX 在线特征库接入官方 get_feature_online_list / start_feature_online_update / get_feature_online_update_status，保留原生授权，只在主动操作联网，显示原生进度，缺少清单 MD5 不启动。实际服务器及重载待实机。
+
+- 简单无已知依赖的私有 LAN 跨子网迁移支持实际 UCI 临时应用：校验独立接口管理、目标地址池、活动接口冲突、旧网段引用、静态租约/路由及代理 VPN 插件依赖；复杂配置仍使用原生迁移，不自动重写插件或静态地址。新增 Linux 独立网络命名空间早期隔离测试。

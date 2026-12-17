@@ -51,7 +51,7 @@ isolation_command() {
 	id="$(printf '%s' "$mac" | tr -d ':')"
 	chain="mywrt_iso_$id"
 	dir=/etc/mywrt-isolation
-	file="$dir/iso_$id"_"$device.nft"
+	file="$dir/iso_${id}_${device}.nft"
 	render_isolation() {
 		printf 'chain %s {\n type filter hook prerouting priority -310; policy accept;\n iifname "%s" ether saddr %s counter drop\n}\n' "$chain" "$device" "$mac"
 	}

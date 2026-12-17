@@ -22,3 +22,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated firewall4 early gateway isolation
 # integrated FWX online feature workflow and runtime firewall confirmation
 # correct literal shell snippet insertion
+# integrated guarded LAN migration and kernel isolation test
