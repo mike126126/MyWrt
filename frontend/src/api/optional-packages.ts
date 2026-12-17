@@ -100,7 +100,7 @@ async function feedRevision(raw:string){
 }
 export function catalogPackageCommand(action:'install'|'upgrade'|'remove',name:string){
   if(!['install','upgrade','remove'].includes(action))throw new ApiError('invalid','软件包操作无效')
-  if(typeof name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(name)||/^(?:kernel|kmod-|libc(?:$|-)|base-files$|busybox$|procd(?:$|-)|ubus(?:$|-)|uci(?:$|-)|rpcd(?:$|-)|firewall[34]?$|nftables(?:$|-)|mywrt(?:$|-)|luci-theme-mywrt$|apk(?:$|-)|opkg(?:$|-))/.test(name))throw new ApiError('invalid','核心系统包或不支持的软件包名称')
+  if(typeof name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(name)||/^(?:kernel|kmod-|lib[a-zA-Z0-9_.+-]*|base-files$|busybox$|netifd(?:$|-)|dnsmasq(?:$|-)|odhcp[a-z]*(?:$|-)|uhttpd(?:$|-)|dropbear(?:$|-)|luci-base$|ucode(?:$|-)|fstools(?:$|-)|block-mount$|procd(?:$|-)|ubus(?:$|-)|uci(?:$|-)|rpcd(?:$|-)|firewall[34]?$|nftables(?:$|-)|mywrt(?:$|-)|luci-theme-mywrt$|apk(?:$|-)|opkg(?:$|-))/.test(name))throw new ApiError('invalid','核心系统包或不支持的软件包名称')
   return TOOL+' '+action+' '+name
 }
 export function catalogInstallCommand(name:string){return catalogPackageCommand('install',name)}
@@ -204,8 +204,10 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
           expected=versions[0]!.version
         }
         if(action!=='install'){
-          const services=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name,skip_running_check:false})
-          if(Object.hasOwn(services,name)&&services[name]?.running!==false)throw new ApiError('invalid','请先停止对应服务')
+          for(const service of name==='vnstat2'?['vnstat','vnstatd']:name==='nlbwmon'?['nlbwmon']:[name]){
+            const services=await client.callRead<Record<string,{running?:unknown}>>('rc','list',{name:service,skip_running_check:false})
+            if(Object.hasOwn(services,service)&&services[service]?.running!==false)throw new ApiError('invalid','请先停止对应服务')
+          }
         }
         if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
         const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),180000)

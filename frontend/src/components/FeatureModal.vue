@@ -192,7 +192,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         </div>
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="gap:8px;flex-wrap:wrap">
           <button :class="['pill',{on:deviceControl==='reservation'}]" @click="deviceControl='reservation'">固定 IP</button>
-          <button :class="['pill',{on:deviceControl==='black'}]" @click="deviceControl='black'">WAN 转发限制</button>
+          <button :class="['pill',{on:deviceControl==='black'}]" @click="deviceControl='black'">设备禁网</button>
           <button :class="['pill',{on:deviceControl==='fwx'}]" @click="deviceControl='fwx'">FWX 禁网</button>
           <button :class="['pill',{on:deviceControl==='connections'}]" @click="deviceControl='connections'">当前连接</button>
         </div>
@@ -201,7 +201,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <FwxControlView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='fwx'" :key="ui.modal.device.mac" mode="black" :device-mac="ui.modal.device.mac" />
         <DeviceConnectionsView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='connections'" :key="ui.modal.device.id" :device-ip="ui.modal.device.ip" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
-          <span>WAN 转发限制不等同于全面禁网；应用过滤仍由已安装插件负责。</span>
+          <span>可选择普通 WAN 限制或 firewall4 强制网关隔离；实际范围取决于设备与网络拓扑。</span>
         </div>
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="flex-wrap: wrap; gap: 10px; margin-top: 12px">
           <a class="link" href="/cgi-bin/luci/admin/network/dhcp">静态 IP 分配</a>
@@ -301,7 +301,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
         <template v-else-if="activeFeature.id === 'black'">
           <div class="row" style="gap:8px;flex-wrap:wrap">
-            <button :class="['pill',{on:blackControl==='wan'}]" @click="blackControl='wan'">WAN 转发限制</button>
+            <button :class="['pill',{on:blackControl==='wan'}]" @click="blackControl='wan'">设备禁网</button>
             <button :class="['pill',{on:blackControl==='fwx'}]" @click="blackControl='fwx'">FWX 黑名单</button>
           </div>
           <NetworkConfigView v-if="blackControl==='wan'" mode="black" />
@@ -372,7 +372,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           </template>
           <p v-else class="sub">未检测到 LAN 接口。</p>
           <div class="banner" style="margin-top: 12px">
-            <span>支持现有子网内管理地址及 DHCP 地址池调整；跨子网迁移仍使用原生页面。</span>
+            <span>支持管理地址、DHCP 地址池调整及符合条件的简单跨子网迁移；复杂拓扑使用原生页面。</span>
           </div>
           <div class="row" style="gap:8px;flex-wrap:wrap"><button :class="['pill',{on:lanControl==='pool'}]" @click="lanControl='pool'">地址池</button><button :class="['pill',{on:lanControl==='address'}]" @click="lanControl='address'">管理地址</button></div>
           <NetworkConfigView v-if="lanControl==='pool'" mode="pool" />
@@ -421,7 +421,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div v-else class="banner">
             <span>当前设备未检测到可用 Wi-Fi 硬件或无线配置（例如纯有线设备 Radxa E20C）。</span>
           </div>
-          <WirelessConfigView v-if="activeFeature.id==='wifi'&&data.network?.wireless.supported" />
+          <WirelessConfigView v-if="(activeFeature.id==='wifi'||activeFeature.id==='radio')&&data.network?.wireless.supported" />
         </template>
 
         <!-- Installed packages readonly -->
