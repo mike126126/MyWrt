@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add standard DHCPv6 address-request and IPv6 DNS settings, plus guarded enable/disable of existing LAN-to-WAN reject/drop rules.
+
 - Add explicit HTTPS custom feed append with revision/readback protection and single-version native catalog installation of non-core packages.
 
 - Add native FWX custom application/feature editing using the upstream whole-list schema, preserving IDs and checking full-list readback; no silent overwrite of unknown fields.

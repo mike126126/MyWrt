@@ -48,11 +48,20 @@ function restrictedRule(section:string,s:UciSection){
   return /^mywrt_acl_[0-9a-f]{12}_(tcp|udp)_\d{1,5}$/.test(section)&&s['.type']==='rule'&&validFwxMac(mac)&&['tcp','udp'].includes(proto)&&/^\d{1,5}$/.test(port)&&Number(port)>0&&Number(port)<=65535&&
     section==='mywrt_acl_'+mac.replaceAll(':','').toLowerCase()+'_'+proto+'_'+port&&s.name==='MyWrt '+proto.toUpperCase()+' restriction '+mac+':'+port&&s.src==='lan'&&s.dest==='wan'&&s.target==='REJECT'&&fields(s).join(',')==='dest,dest_port,name,proto,src,src_mac,target'
 }
+export function ipv6Address(value:string){
+  if(!value.includes(':')||! /^[0-9a-fA-F:]{2,39}$/.test(value))return false
+  try{const u=new URL('http://['+value+']/');return u.hostname.startsWith('[')&&u.hostname.endsWith(']')}catch{return false}
+}
+export function ipv6DnsList(input:string){
+  const rows=input.trim().split(/\s+/).filter(Boolean)
+  if(rows.length>4||new Set(rows.map(r=>r.toLowerCase())).size!==rows.length||rows.some(r=>!ipv6Address(r)||r==='::'||/^ff/i.test(r)))throw new ApiError('invalid','请输入最多四个有效 IPv6 DNS 地址')
+  return rows
+}
 function v6Config(all:Record<string,UciSection>){
   const lan=all.lan,wan6=all.wan6
   return {lanSupported:lan?.['.type']==='interface'&&lan.proto==='static'&&(lan.ip6assign===undefined||/^\d{1,3}$/.test(str(lan.ip6assign))),
     wanSupported:wan6?.['.type']==='interface'&&wan6.proto==='dhcpv6'&&(wan6.reqprefix===undefined||/^(auto|no|\d{1,3})$/.test(str(wan6.reqprefix))),
-    lanPrefix:str(lan?.ip6assign),wanPrefix:str(wan6?.reqprefix)}
+    lanPrefix:str(lan?.ip6assign),wanPrefix:str(wan6?.reqprefix),wanAddress:str(wan6?.reqaddress),wanPeerDns:str(wan6?.peerdns),wanDns:list(wan6?.dns),dnsSupported:wan6?.['.type']==='interface'&&wan6.proto==='dhcpv6'&&(wan6.dns===undefined||Array.isArray(wan6.dns)&&wan6.dns.every(v=>typeof v==='string'&&ipv6Address(v)))&&(wan6.peerdns===undefined||['0','1'].includes(str(wan6.peerdns)))}
 }
 export function createRoutingApi(client:ApiClient,tx:UciTransaction){
   const read=async(config:string)=>uciValues(await client.callRead('uci','get',{config}))
@@ -122,6 +131,31 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
         return scalarPlan('network','wan6',all.wan6!,{reqprefix:value},'WAN6 请求前缀 '+value)
       })
     },
+    async setV6Address(value:string){
+      return tx.run(async()=>{
+        const all=await read('network'),s=all.wan6
+        if(!s||s['.type']!=='interface'||s.proto!=='dhcpv6'||!['try','force','none'].includes(value)||(s.reqaddress!==undefined&&!['try','force','none'].includes(str(s.reqaddress))))throw new ApiError('unsupported','仅支持标准 DHCPv6 地址请求设置')
+        return scalarPlan('network','wan6',s,{reqaddress:value},'WAN6 地址请求 '+value)
+      })
+    },
+    async setV6Dns(peer:boolean,input:string){
+      const dns=ipv6DnsList(input)
+      if(typeof peer!=='boolean'||!peer&&!dns.length)throw new ApiError('invalid','关闭自动 DNS 时必须提供 IPv6 DNS')
+      return tx.run(async()=>{
+        const all=await read('network'),s=all.wan6
+        if(!s||!v6Config(all).dnsSupported)throw new ApiError('unsupported','非标准 WAN6 DNS 配置')
+        const old=list(s.dns),flag=peer?'1':'0',values:Record<string,unknown>={},delta:unknown[][]=[]
+        if(s.peerdns!==flag){values.peerdns=flag;delta.push(['set','wan6','peerdns',flag])}
+        if(JSON.stringify(old)!==JSON.stringify(dns)){
+          if(!dns.length)throw new ApiError('unsupported','清空现有自定义 DNS 请使用原生配置；可先启用自动 DNS')
+          values.dns=dns
+          if(s.dns!==undefined)delta.push(['remove','wan6','dns'])
+          for(const v of dns)delta.push(['list-add','wan6','dns',v])
+        }
+        if(!delta.length)throw new ApiError('invalid','没有变化')
+        return {config:'network',method:'set',args:{section:'wan6',values},label:'WAN6 DNS',matches:raw=>exactDeltas(raw,'network',delta),verify:rows=>rows.wan6?.peerdns===flag&&JSON.stringify(list(rows.wan6?.dns))===JSON.stringify(dns)}
+      })
+    },
     async wan(){
       const all=await read('network'),s=all.wan
       return {supported:standardWan(s)&&!!parseLanSubnet(all.lan),proto:str(s?.proto),address:str(s?.ipaddr),mask:str(s?.netmask),gateway:str(s?.gateway),pppoe:await pppoeAvailable().catch(()=>false),canWrite:await configPermissions(client,'network',['set'])}
@@ -186,8 +220,17 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
       const d=Object.entries(all).filter(([,s])=>s['.type']==='defaults')
       const defaults=d.length===1?d[0]![1]:null
       return {zones:Object.entries(all).filter(([,s])=>s['.type']==='zone').map(([section,s])=>({section,name:str(s.name),networks:list(s.network),input:str(s.input),output:str(s.output),forward:str(s.forward),masq:str(s.masq)})),
-        rules:Object.entries(all).filter(([,s])=>s['.type']==='rule').slice(0,300).map(([section,s])=>({section,name:str(s.name),src:str(s.src),dest:str(s.dest),proto:list(s.proto),port:list(s.dest_port),target:str(s.target),enabled:str(s.enabled),mac:str(s.src_mac),managed:restrictedRule(section,s)})),
+        rules:Object.entries(all).filter(([,s])=>s['.type']==='rule').slice(0,300).map(([section,s])=>({section,name:str(s.name),src:str(s.src),dest:str(s.dest),proto:list(s.proto),port:list(s.dest_port),target:str(s.target),enabled:str(s.enabled),mac:str(s.src_mac),managed:restrictedRule(section,s),canToggle:named(section)&&s.src==='lan'&&s.dest==='wan'&&['REJECT','DROP'].includes(str(s.target))&&(s.enabled===undefined||['0','1'].includes(str(s.enabled)))})),
         canRules:await configPermissions(client,'firewall',['add','delete']),flow:str(defaults?.flow_offloading),hardware:str(defaults?.flow_offloading_hw),canWrite:!!defaults&&named(d[0]![0])&&await configPermissions(client,'firewall',['set'])}
+    },
+    async setRuleEnabled(section:string,before:string,next:boolean){
+      return tx.run(async()=>{
+        if(!named(section)||typeof next!=='boolean'||!['','0','1'].includes(before))throw new ApiError('invalid','无效规则状态')
+        const all=await read('firewall'),s=all[section]
+        if(!s||s['.type']!=='rule'||str(s.enabled)!==before||s.enabled!==undefined&&typeof s.enabled!=='string'||(s.enabled!=='0')===next)throw new ApiError('invalid','规则已变化或格式不支持')
+        if(s.src!=='lan'||s.dest!=='wan'||!['REJECT','DROP'].includes(str(s.target)))throw new ApiError('unsupported','仅支持 LAN 到 WAN 拒绝规则启停；其他规则保留原生管理')
+        return scalarPlan('firewall',section,s,{enabled:next?'1':'0'},(next?'启用':'停用')+'通信拒绝规则')
+      })
     },
     async offload(enabled:boolean){
       return tx.run(async()=>{

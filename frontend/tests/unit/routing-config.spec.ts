@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {ipv4Network,validWanStatic} from '@/api/routing-config'
+import {ipv4Network,validWanStatic,ipv6DnsList} from '@/api/routing-config'
 import {parseLanSubnet} from '@/api/network-config'
 describe('Guarded routing settings',()=>{
   it('requires aligned nondefault network targets',()=>{
@@ -12,4 +12,9 @@ describe('Guarded routing settings',()=>{
     expect(validWanStatic('192.168.88.2','255.255.255.0','192.168.88.1',lan)).toBe(false)
     expect(validWanStatic('192.168.1.2','255.255.255.0','192.168.2.1',lan)).toBe(false)
   })
+})
+
+it('validates IPv6 DNS inputs without accepting IPv4, CIDR or multicast',()=>{
+  expect(ipv6DnsList('2606:4700:4700::1111 2001:4860:4860::8888')).toHaveLength(2)
+  for(const s of ['1.1.1.1','::','ff02::1','2001:db8::/64','2001:db8::zz','::1 ::1'])expect(()=>ipv6DnsList(s)).toThrow()
 })

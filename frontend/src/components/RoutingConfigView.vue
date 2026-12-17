@@ -9,6 +9,7 @@ const auth=useAuthStore()
 const v6=ref<Awaited<ReturnType<typeof api.routing.ipv6>>|null>(null),wan=ref<Awaited<ReturnType<typeof api.routing.wan>>|null>(null),routes=ref<Awaited<ReturnType<typeof api.routing.routes>>|null>(null),fw=ref<Awaited<ReturnType<typeof api.routing.firewall>>|null>(null)
 const lan=ref<Awaited<ReturnType<typeof api.routing.lan>>|null>(null),lanPrefix=ref(24),pppUser=ref(''),pppPass=ref('')
 const migration=ref<Awaited<ReturnType<typeof api.routing.lanMigrationCheck>>|null>(null),migrationPrefix=ref(24)
+const v6Address=ref(''),v6Peer=ref(true),v6Dns=ref('')
 const lp=ref(''),wp=ref(''),proto=ref(''),address=ref(''),mask=ref(''),gateway=ref(''),target=ref(''),metric=ref('100'),ack=ref(false)
 const aclCandidates=ref<Awaited<ReturnType<typeof api.routing.aclCandidates>>>([]),aclMac=ref(''),aclProto=ref('tcp'),aclPort=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
@@ -22,7 +23,7 @@ async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
   busy.value=true;error.value='';clear()
   try{
-    if(props.mode==='ipv6'){const r=await api.routing.ipv6();if(active&&auth.canManage){v6.value=r;lp.value=r.lanPrefix;wp.value=r.wanPrefix}}
+    if(props.mode==='ipv6'){const r=await api.routing.ipv6();if(active&&auth.canManage){v6.value=r;lp.value=r.lanPrefix;wp.value=r.wanPrefix;v6Address.value=r.wanAddress;v6Peer.value=r.wanPeerDns!=='0';v6Dns.value=r.wanDns.join(' ')}}
     else if(props.mode==='wan'){const r=await api.routing.wan();if(active&&auth.canManage){wan.value=r;proto.value=r.proto;address.value=r.address;mask.value=r.mask;gateway.value=r.gateway}}
     else if(props.mode==='lan'){const r=await api.routing.lan();if(active&&auth.canManage){lan.value=r;address.value=r.address;lanPrefix.value=r.prefix;migrationPrefix.value=r.prefix}}
     else if(props.mode==='route'){const r=await api.routing.routes();if(active&&auth.canManage)routes.value=r}
@@ -60,11 +61,13 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
       <label v-if="v6||wan||lan||routes||mode==='fastnat'||mode==='acl'" class="row"><input v-model="ack" type="checkbox">已准备备用管理连接，并了解变更可能影响网络。</label>
       <template v-if="v6">
-        <p class="sub">仅调整已有静态 LAN 的 IPv6 分配长度及 DHCPv6 WAN 的请求前缀；不创建接口、不保证 ISP 分配结果。</p>
+        <p class="sub">仅调整已有静态 LAN 的 IPv6 分配长度及 DHCPv6 WAN 的请求前缀；同时支持标准 DHCPv6 地址请求与 IPv6 DNS，不创建接口、不保证 ISP 分配结果。</p>
         <label>LAN 分配长度<select v-model="lp" :disabled="busy||!v6.lanSupported||!v6.canWrite"><option value="">请选择</option><option v-for="n in ['0','48','56','60','64']" :key="n" :value="n">{{ n }}</option></select></label>
         <button class="primary" :disabled="busy||!ack||!lp||!v6.lanSupported||!v6.canWrite" @click="perform(()=>api.routing.setPrefix('lan',lp))">临时应用 LAN 前缀</button>
         <label>WAN6 请求前缀<select v-model="wp" :disabled="busy||!v6.wanSupported||!v6.canWrite"><option value="">请选择</option><option v-for="n in ['auto','no','48','56','60','64']" :key="n" :value="n">{{ n }}</option></select></label>
         <button class="primary" :disabled="busy||!ack||!wp||!v6.wanSupported||!v6.canWrite" @click="perform(()=>api.routing.setPrefix('wan6',wp))">临时应用 WAN6 前缀</button>
+        <label>WAN6 地址请求<select v-model="v6Address" :disabled="busy||!v6.wanSupported"><option value="">请选择</option><option value="try">尝试请求</option><option value="force">强制请求</option><option value="none">不请求地址</option></select></label><button class="pill" :disabled="busy||!ack||!v6.canWrite||!v6.wanSupported||!v6Address" @click="perform(()=>api.routing.setV6Address(v6Address))">临时应用地址请求</button>
+        <template v-if="v6.dnsSupported"><label class="row"><input v-model="v6Peer" type="checkbox">使用上游 DNS</label><label>自定义 IPv6 DNS（空格分隔）<textarea v-model="v6Dns" :disabled="busy"></textarea></label><button class="pill" :disabled="busy||!ack||!v6.canWrite" @click="perform(()=>api.routing.setV6Dns(v6Peer,v6Dns))">临时应用 DNS</button></template>
       </template>
       <template v-if="wan">
         <p class="sub">支持标准 DHCP、静态 IPv4 及已安装 PPPoE 的 WAN；不改变物理设备。切换协议保留原其他字段，旧凭据不回显。</p>
@@ -109,7 +112,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         </template>
         <template v-else>
           <p class="sub">实际 UCI 通信规则配置，最多 300 项，不等同于运行中的 nftables 规则。</p>
-          <div v-for="r in fw.rules" :key="r.section" class="entry"><b>{{ r.name||r.section }}</b><div>{{ r.src||'任意' }} → {{ r.dest||'任意' }} · {{ r.proto.join(', ')||'默认' }} · {{ r.port.join(', ')||'任意' }} · {{ r.target||'未知' }}</div><small>{{ r.enabled==='0'?'配置关闭':'未明确关闭' }}</small><button v-if="r.managed" class="pill" :disabled="busy||!ack||!fw.canRules" @click="perform(()=>api.routing.restrictPort(r.mac,r.proto[0]!,r.port[0]!,true))">临时移除</button></div>
+          <div v-for="r in fw.rules" :key="r.section" class="entry"><b>{{ r.name||r.section }}</b><div>{{ r.src||'任意' }} → {{ r.dest||'任意' }} · {{ r.proto.join(', ')||'默认' }} · {{ r.port.join(', ')||'任意' }} · {{ r.target||'未知' }}</div><small>{{ r.enabled==='0'?'配置关闭':'未明确关闭' }}</small><button v-if="r.canToggle" class="pill" :disabled="busy||!ack||!fw.canWrite" @click="perform(()=>api.routing.setRuleEnabled(r.section,r.enabled,r.enabled==='0'))">{{ r.enabled==='0'?'启用':'停用' }}</button><button v-if="r.managed" class="pill" :disabled="busy||!ack||!fw.canRules" @click="perform(()=>api.routing.restrictPort(r.mac,r.proto[0]!,r.port[0]!,true))">临时移除</button></div>
           <div v-if="fw.canRules" class="entry">
             <p class="sub">只新增标准 LAN→WAN 的指定设备 TCP/UDP 目的端口拒绝规则，不改变管理服务或其他规则；已有放行和代理可能绕过。</p>
             <label>设备<select v-model="aclMac"><option value="">请选择</option><option v-for="d in aclCandidates" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option></select></label>
