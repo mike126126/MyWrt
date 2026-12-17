@@ -15,6 +15,7 @@ import {createHarborMutationApi} from './harbor-mutation'
 import {createRoutingApi} from './routing-config'
 import {createMaintenanceApi} from './maintenance'
 import {createTailnetApi} from './tailnet'
+import {createRestoreApi} from './restore'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -534,6 +535,7 @@ export function createApiModules(client: ApiClient) {
     applications,
     pluginConfig: createPluginConfigApi(client,transaction),
     tailnet: createTailnetApi(client),
+    restore: createRestoreApi(client,transaction),
     packages,
     diagnostics,
     probes: createProbeApi(client),

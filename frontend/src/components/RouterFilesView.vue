@@ -14,15 +14,40 @@ const filtered=computed(()=>entries.value.filter(e=>e.name.toLowerCase().include
 let ctrl:AbortController|null=null
 let active=true
 const archiveEntries=ref<BackupEntry[]>([])
+const restoreFile=ref<File|null>(null),restoreDigest=ref(''),restoreConfirmation=ref(''),restoreAck=ref(false),restoreError=ref('')
+function clearRestore(){restoreFile.value=null;restoreDigest.value='';restoreConfirmation.value='';restoreAck.value=false;restoreError.value=''}
 const mutable=ref(false),operation=ref<'upload'|'mkdir'|'edit'|'rename'|'remove'|null>(null)
 const target=ref(''),newName=ref(''),content=ref(''),original=ref(''),upload=ref<File|null>(null),ack=ref(false)
 function clearEditor(){operation.value=null;target.value='';newName.value='';content.value='';original.value='';upload.value=null;ack.value=false}
-watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;clearEditor();busy.value=false}})
+watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;clearEditor();clearRestore();busy.value=false}})
 async function inspectLocal(event:Event){
   const el=event.target as HTMLInputElement
-  const file=el.files?.[0];el.value='';archiveEntries.value=[]
+  const file=el.files?.[0];el.value='';archiveEntries.value=[];clearRestore()
   if(!file)return
-  await work(async c=>{const rows=await inspectBackup(file,c.signal);if(active&&!c.signal.aborted){archiveEntries.value=rows;message.value='本地文件结构预检通过；不代表与当前固件兼容或可安全恢复。'}})
+  await work(async c=>{
+    const rows=await inspectBackup(file,c.signal)
+    if(!active||c.signal.aborted||!auth.canManage)return
+    archiveEntries.value=rows;message.value='本地文件结构预检通过；不代表与当前固件兼容或可安全恢复。'
+    try{
+      const prep=await api.restore.prepare(file,c.signal)
+      if(active&&!c.signal.aborted&&auth.canManage){restoreFile.value=file;restoreDigest.value=prep.sha256}
+    }catch(e){if(active&&!c.signal.aborted)restoreError.value=e instanceof ApiError?e.message:describeError(e)}
+  })
+}
+async function restore(){
+  const file=restoreFile.value,digest=restoreDigest.value
+  if(!file||!digest||!restoreAck.value||restoreConfirmation.value!=='RESTORE')return
+  restoreAck.value=false;restoreConfirmation.value=''
+  await work(async c=>{
+    const timer=setTimeout(()=>c.abort(),180000)
+    try{
+      await api.restore.restore(file,digest,'RESTORE',c.signal)
+      if(active&&!c.signal.aborted){clearRestore();message.value='原生恢复工具报告解包成功。请核对配置，再单独决定是否重启；未验证实际网络恢复。'}
+    }catch(e){
+      if(active){clearRestore();restoreError.value='恢复结果可能不明确；不要重复执行。通过原生页面检查配置及 /tmp/backup.tar.gz 暂存。'}
+      throw e
+    }finally{clearTimeout(timer);if(active&&c.signal.aborted)busy.value=false}
+  })
 }
 async function work(fn:(c:AbortController)=>Promise<void>){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -108,7 +133,7 @@ async function download(){
   })
 }
 onMounted(()=>{if(props.mode==='harbor')void list(root.value);else void work(async c=>{const ok=await api.files.backupAllowed();if(!c.signal.aborted&&auth.canManage)allowed.value=ok})})
-onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];clearEditor()})
+onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];clearEditor();clearRestore()})
 </script>
 <template>
   <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式开放。</p>
@@ -163,7 +188,17 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
         <p v-if="archiveEntries.length" class="sub">共 {{ archiveEntries.length }} 个条目，最多展示 100 项。</p>
         <div v-for="e in archiveEntries.slice(0,100)" :key="e.path" class="row between line"><small>{{ e.path }}</small><small>{{ e.directory ? '目录' : formatBytes(e.size) }}</small></div>
       </div>
-      <p class="sub">恢复配置会覆盖路由器设置并可能重启；当前保留原生 LuCI 的备份恢复确认流程，不由 MyWrt 自动执行。</p>
+      <p v-if="restoreError" class="banner">{{ restoreError }}</p>
+      <div v-if="restoreFile&&restoreDigest" class="entry">
+        <b>专用配置恢复（仅 /etc/config）</b>
+        <small style="overflow-wrap:anywhere">SHA256 {{ restoreDigest }}</small>
+        <p class="sub">将上传到 OpenWrt 原生恢复暂存路径，并核对服务器 SHA256 与 tar 文件清单，再调用原生 sysupgrade --restore-backup。不自动重启。此操作不可自动回滚，可能覆盖网络及认证配置；必须是你信任的当前设备兼容备份。</p>
+        <label class="row"><input v-model="restoreAck" type="checkbox" :disabled="busy">我已下载当前配置备份、有备用管理连接并理解恢复风险</label>
+        <label>输入 RESTORE 确认<input v-model="restoreConfirmation" :disabled="busy" autocomplete="off"></label>
+        <button class="primary" :disabled="busy||!restoreAck||restoreConfirmation!=='RESTORE'" @click="restore">执行配置恢复</button>
+        <button class="pill" :disabled="busy" @click="clearRestore">取消</button>
+      </div>
+      <p class="sub">完整系统备份、特殊文件及非标准归档仍使用原生 LuCI 恢复；不要并发执行恢复操作。</p>
       <a class="link" href="/cgi-bin/luci/admin/system/flash">打开原生备份恢复页面</a>
     </template>
   </template>

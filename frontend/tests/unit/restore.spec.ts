@@ -1,0 +1,14 @@
+import {describe,it,expect} from 'vitest'
+import {validateRestoreEntries,matchTarListing} from '@/api/restore'
+describe('Restricted configuration restore',()=>{
+  const entries=[{path:'etc/config',size:0,directory:true},{path:'etc/config/network',size:10,directory:false}]
+  it('allows config-only ordinary entries and exact server archive listing',()=>{
+    expect(()=>validateRestoreEntries(entries)).not.toThrow()
+    expect(matchTarListing('./etc/config/\n./etc/config/network\n',entries)).toBe(true)
+    expect(matchTarListing('etc/config/network\netc/config/extra\n',entries)).toBe(false)
+  })
+  it('rejects full backup paths, subdirectory config, and arbitrary system files',()=>{
+    for(const path of ['etc/passwd','etc/config/../shadow','etc/config/sub/nested','usr/bin/anything'])expect(()=>validateRestoreEntries([...entries,{path,size:2,directory:false}])).toThrow()
+    expect(()=>validateRestoreEntries([{path:'etc/config',size:0,directory:true}])).toThrow()
+  })
+})

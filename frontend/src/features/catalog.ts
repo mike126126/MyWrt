@@ -195,7 +195,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['harbor', '文件管理', 'Harbor · 受限浏览、下载及挂载目录文件操作', 'files', 'available'],
     ['disk', '存储与挂载', '查看分区使用情况', 'disk', 'available'],
     ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
-    ['backup', '备份与恢复', '原生配置备份下载与兼容恢复', 'files', 'available'],
+    ['backup', '备份与恢复', '原生备份下载及受限专用配置恢复', 'files', 'available'],
     ['firmware', '固件升级', '检查并刷写 OpenWrt 固件（独立于 MyWrt 升级）', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
     ['restart', '重启路由器', '显式确认后发送原生重启请求', 'configuration', 'available'],
     ['reset', '恢复出厂设置', '高风险操作，需经专门确认流程', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
