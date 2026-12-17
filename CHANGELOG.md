@@ -2,7 +2,7 @@
 
 All notable changes to MyWrt are documented in this file.
 
-## [0.1.0-alpha.1-test.8] - development, not released
+## [0.1.0-alpha.1-test.8] - release requested, hardware acceptance pending
 
 - Migrate recognized MyWrt static DHCP and dependent managed DNAT addresses together with LAN via exact multi-config native rollback-protected scalar transaction; review mapping and reject unknown dependencies.
 
