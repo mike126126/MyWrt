@@ -70,3 +70,5 @@ P1 网络专用配置增加现有静态 LAN 子网的 DHCP 地址池（保留网
 局域网 DNS 仅操作单实例 dnsmasq 的命名 domain 记录，检查同名 host/domain/cname，不修改第三方记录、插件 DNS 或通用 dnsmasq 参数；NTP 仅修改现有标准 timeserver 的 server 列表，启动项仅查询实际 init_enabled。使用共享 UCI 事务和原生 ACL，实际 DNS 接管与 NTP 同步效果仍需真机测试。
 
 Nikki 专用写入使用有限 UCI 类型读取与精确单 MAC 规则校验，明确拒绝未知字段、禁用规则和 IP 条件，只有现存 dns/proxy 两项变化可提交。其他规则不重排。共享事务验证读取可限制为 lan_access_control 类型，避免读取完整配置；原生 ACL 不变。
+
+终端当前连接读取现有 LuCI getConntrackList（不新增权限），先检查实际内核计数上限，仅匹配当前在线唯一 IPv4 的原始方向源/目的地址；不根据代理或 NAT 猜测归属，不将 nlbwmon 累计数误作实时会话。

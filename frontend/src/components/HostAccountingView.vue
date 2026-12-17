@@ -6,9 +6,11 @@ import { useRouterDataStore } from '@/stores/routerData'
 import { accountingReason,type HostAccountingResult } from '@/api/accounting'
 import { describeError } from '@/api/errors'
 import { formatBytes } from '@/utils/format'
+import DeviceConnectionsView from './DeviceConnectionsView.vue'
 const props=defineProps<{mode:'ranking'|'peruser'}>()
 const auth=useAuthStore(), data=useRouterDataStore()
 const result=ref<HostAccountingResult|null>(null), error=ref(''), loading=ref(false), query=ref('')
+const view=ref<'accounting'|'connections'>('accounting')
 let ctrl:AbortController|null=null
 const rows=computed(()=> {
   const q=query.value.toLowerCase().trim()
@@ -30,6 +32,12 @@ onBeforeUnmount(()=>{ctrl?.abort();result.value=null})
 <template>
   <p v-if="auth.isMockMode" class="sub">终端计量仅在真实路由器模式开放。</p>
   <template v-else-if="auth.canManage">
+    <div v-if="mode==='peruser'" class="row" style="gap:8px;flex-wrap:wrap">
+      <button :class="['pill',{on:view==='accounting'}]" @click="view='accounting'">累计连接</button>
+      <button :class="['pill',{on:view==='connections'}]" @click="view='connections'">当前连接</button>
+    </div>
+    <DeviceConnectionsView v-if="view==='connections'" />
+    <template v-else>
     <p class="sub">nlbwmon 当前记账周期真实记录，按 MAC 汇总；未知 MAC 按 IP 区分。计量范围由已安装服务决定，不是实时速率或当前活跃会话。</p>
     <button class="link" :disabled="loading" @click="load">{{ loading?'读取中…':'刷新' }}</button>
     <p v-if="error" class="banner error">{{ error }}</p>
@@ -44,6 +52,7 @@ onBeforeUnmount(()=>{ctrl?.abort();result.value=null})
         <small>累计连接 {{ r.connections }}</small>
       </div>
       <p v-if="!rows.length" class="sub">当前计量周期没有匹配记录。</p>
+    </template>
     </template>
   </template>
 </template>

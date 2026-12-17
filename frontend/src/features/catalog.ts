@@ -120,7 +120,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['ranking', '终端排行', 'nlbwmon 当前记账周期按设备汇总', 'accounting', 'available'],
     ['category', '应用分类统计', '视频、游戏、办公等流量占比', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.5'],
     ['sessions', '全局会话数', '内核连接跟踪总数与容量', 'connections', 'available'],
-    ['peruser', '用户会话', 'nlbwmon 记账周期累计连接（非活跃会话）', 'accounting', 'available'],
+    ['peruser', '用户会话', '累计连接及当前 IPv4 连接快照', 'accounting', 'available'],
     ['panel', '仪表盘设置', '调整概览卡片的显示与隐藏', 'panel', 'available'],
   ]),
   buildGroup(1, '家长控制', 12, 2, [

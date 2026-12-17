@@ -6,6 +6,7 @@ import RouterTelemetryView from './RouterTelemetryView.vue'
 import ReservationView from './ReservationView.vue'
 import NetworkConfigView from './NetworkConfigView.vue'
 import HostAccountingView from './HostAccountingView.vue'
+import DeviceConnectionsView from './DeviceConnectionsView.vue'
 import RouterFilesView from './RouterFilesView.vue'
 import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import LocalSettingsView from './LocalSettingsView.vue'
@@ -25,7 +26,7 @@ const data = useRouterDataStore()
 const auth = useAuthStore()
 
 const pkgSearch = ref('')
-const deviceControl = ref<'reservation'|'black'>('reservation')
+const deviceControl = ref<'reservation'|'black'|'connections'>('reservation')
 const dhcpControl=ref<'lease'|'domains'>('lease')
 watch(() => ui.modal.kind, () => { deviceControl.value = 'reservation'; dhcpControl.value='lease' })
 const appVersion = __APP_VERSION__
@@ -178,9 +179,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <div v-if="auth.canManage && !auth.isMockMode" class="row" style="gap:8px;flex-wrap:wrap">
           <button :class="['pill',{on:deviceControl==='reservation'}]" @click="deviceControl='reservation'">固定 IP</button>
           <button :class="['pill',{on:deviceControl==='black'}]" @click="deviceControl='black'">WAN 转发限制</button>
+          <button :class="['pill',{on:deviceControl==='connections'}]" @click="deviceControl='connections'">当前连接</button>
         </div>
         <ReservationView v-if="auth.canManage && !auth.isMockMode && deviceControl==='reservation'" :key="ui.modal.device.mac" :device-mac="ui.modal.device.mac" />
-        <NetworkConfigView v-else-if="auth.canManage && !auth.isMockMode" mode="black" :device-mac="ui.modal.device.mac" />
+        <NetworkConfigView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='black'" mode="black" :device-mac="ui.modal.device.mac" />
+        <DeviceConnectionsView v-else-if="auth.canManage && !auth.isMockMode && deviceControl==='connections'" :key="ui.modal.device.id" :device-ip="ui.modal.device.ip" :device-mac="ui.modal.device.mac" />
         <div class="banner" style="margin-top: 16px">
           <span>WAN 转发限制不等同于全面禁网；应用过滤仍由已安装插件负责。</span>
         </div>
@@ -202,7 +205,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         </button>
 
         <p class="context">
-          {{ activeFeature.groupTitle }}　·　{{ auth.isMockMode ? '开发模拟数据' : 'OpenWrt 实机只读接口' }}
+          {{ activeFeature.groupTitle }}　·　{{ auth.isMockMode ? '开发模拟数据' : 'OpenWrt 原生接口' }}
         </p>
 
         <!-- Search all features -->
