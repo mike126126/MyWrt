@@ -17,14 +17,14 @@ export interface ReservationSnapshot {
   candidates: LeaseCandidate[]
   canWrite: boolean
 }
-type Pending = { section: string; mac: string; ip: string; deadline: number }
+type Pending = { section: string; mac: string; ip: string; action: 'add' | 'remove'; deadline: number }
 const PREFIX = 'mywrt_lease_'
 const TIMEOUT = 90
 const validMac = (v: string) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(v) && !['00:00:00:00:00:00', 'FF:FF:FF:FF:FF:FF'].includes(v) && !(parseInt(v.slice(0, 2), 16) & 1)
 function validIp(v: string): boolean {
   const parts = v.split('.')
   return parts.length === 4 && parts.every(p => /^(0|[1-9][0-9]{0,2})$/.test(p) && Number(p) <= 255) &&
-    Number(parts[0]) > 0 && Number(parts[0]) < 224 && Number(parts[0]) !== 127 && v !== '169.254.0.0'
+    Number(parts[0]) > 0 && Number(parts[0]) < 224 && Number(parts[0]) !== 127 && !(parts[0] === '169' && parts[1] === '254')
 }
 function normalizedMac(v: unknown): string { return typeof v === 'string' ? v.trim().toUpperCase() : '' }
 function valuesMap(raw: unknown): Record<string, Section> {
@@ -39,7 +39,9 @@ export function parseReservations(raw: unknown): Reservation[] {
       .map(normalizedMac).filter(Boolean)
     const ip = typeof v.ip === 'string' ? v.ip : ''
     return { section, macs, ip, name: typeof v.name === 'string' ? v.name : '',
-      managed: macs.length === 1 && validMac(macs[0]!) && section === PREFIX + macs[0]!.replaceAll(':', '').toLowerCase() }
+      managed: macs.length === 1 && validMac(macs[0]!) && validIp(ip) && typeof v.mac === 'string' &&
+        Object.keys(v).every(k => k.startsWith('.') || k === 'mac' || k === 'ip') &&
+        section === PREFIX + macs[0]!.replaceAll(':', '').toLowerCase() }
   })
 }
 export function parseLeaseCandidates(raw: unknown): LeaseCandidate[] {
@@ -51,7 +53,9 @@ export function parseLeaseCandidates(raw: unknown): LeaseCandidate[] {
     return validMac(mac) && validIp(ip) && typeof l.expires === 'number' && l.expires > 0
       ? [{ mac, ip, name: typeof l.hostname === 'string' ? l.hostname : '' }] : []
   })
-  return valid.filter(l => valid.filter(x => x.mac === l.mac || x.ip === l.ip).length === 1)
+  const counts = new Map<string, number>()
+  for (const l of valid) for (const key of [l.mac, l.ip]) counts.set(key, (counts.get(key) ?? 0) + 1)
+  return valid.filter(l => counts.get(l.mac) === 1 && counts.get(l.ip) === 1)
 }
 function readChanges(raw: unknown): Record<string, Delta[]> {
   const changes = (raw as { changes?: unknown } | null)?.changes
@@ -142,10 +146,15 @@ export function createReservationApi(client: ApiClient) {
         throw new ApiError('invalid', '暂存变化与预期不一致，已停止应用')
       checkOwner()
       applyAttempted = true
-      uncertainUntil = Date.now() + (TIMEOUT + 15) * 1000
+      const started = Date.now()
+      uncertainUntil = started + (TIMEOUT + 25) * 1000
+      // Start the countdown before the request; never overstate the native window.
+      pending = { section, mac, ip, action, deadline: started + TIMEOUT * 1000 }
       await client.callWrite('uci', 'apply', { rollback: true, timeout: TIMEOUT }, { timeout: 20_000 })
       checkOwner()
-      pending = { section, mac, ip, deadline: Date.now() + TIMEOUT * 1000 }
+      if (!isEmpty(readChanges(await client.callRead('uci', 'changes'))))
+        throw new ApiError('invalid', '临时应用后仍存在暂存变化，禁止确认')
+      checkOwner()
       return pending
     } catch (e) {
       // Never revert another operation's delta, and never retry an uncertain apply.
@@ -156,6 +165,7 @@ export function createReservationApi(client: ApiClient) {
             await client.callWrite('uci', 'revert', { config: 'dhcp' })
         } catch { /* refuse future applies if the staged changes remain */ }
       }
+      if (applyAttempted && pending) pending.deadline = Date.now()
       throw e
     } finally {
       busy = false
@@ -163,23 +173,53 @@ export function createReservationApi(client: ApiClient) {
   }
   function currentPending(): Pending | null {
     session()
-    if (pending && Date.now() >= pending.deadline) pending = null
     return pending
+  }
+  async function discardRolledBackDelta(sid: ReturnType<typeof session>, p: Pending): Promise<void> {
+    const raw = await client.callRead('uci', 'changes')
+    if (client.currentSession !== sid) throw new ApiError('auth', '会话已改变')
+    if (isEmpty(readChanges(raw))) return
+    if (!matchesReservationDelta(raw, p.section, p.mac, p.ip, p.action === 'remove'))
+      throw new ApiError('invalid', '发现不属于本次操作的暂存变化，未清理')
+    // Native rollback restores the session delta as well as the config backup.
+    // Discard only our own exact delta; never commit it a second time.
+    await client.callWrite('uci', 'revert', { config: 'dhcp' })
+  }
+  async function cleanup(): Promise<void> {
+    const sid = session()
+    if (busy || !pending || Date.now() < uncertainUntil)
+      throw new ApiError('invalid', '请等待路由器原生回滚窗口结束')
+    busy = true
+    try {
+      await discardRolledBackDelta(sid, pending)
+      pending = null
+      uncertainUntil = 0
+    } finally { busy = false }
   }
   async function finish(keep: boolean): Promise<void> {
     const sid = session()
-    if (busy || !currentPending()) throw new ApiError('invalid', '没有可确认的临时配置，需重新读取状态')
+    const p = currentPending()
+    if (busy || !p || Date.now() >= p.deadline) throw new ApiError('invalid', '没有可确认的临时配置，需重新读取状态')
     busy = true
     try {
+      if (keep) {
+        const raw = await client.callRead('uci', 'changes')
+        if (!isEmpty(readChanges(raw))) throw new ApiError('invalid', '仍有暂存配置，禁止确认')
+        const entries = parseReservations(await client.callRead('uci', 'get', { config: 'dhcp' }))
+        const present = entries.some(e => e.managed && e.section === p.section && e.ip === p.ip)
+        if (present !== (p.action === 'add')) throw new ApiError('invalid', '路由器配置与预期不一致，禁止确认')
+        if (client.currentSession !== sid || Date.now() >= p.deadline) throw new ApiError('auth', '会话或确认窗口已失效')
+      }
       await client.callWrite('uci', keep ? 'confirm' : 'rollback', {}, { timeout: 20_000 })
       if (client.currentSession !== sid) throw new ApiError('auth', '会话已改变，请重新读取状态')
+      if (!keep) await discardRolledBackDelta(sid, p)
       pending = null
       uncertainUntil = 0
     } catch (e) {
       // Do not repeat a mutating RPC on timeout. Re-read after the native timer.
-      pending = null
+      p.deadline = Date.now()
       throw e
     } finally { busy = false }
   }
-  return { snapshot, stage, currentPending, finish }
+  return { snapshot, stage, currentPending, finish, cleanup }
 }

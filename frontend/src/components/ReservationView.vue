@@ -45,7 +45,10 @@ async function stage(action: 'add' | 'remove', c: LeaseCandidate): Promise<void>
       message.value = '临时应用请求已成功。确认后保留，否则由路由器定时回滚。'
     }
   } catch (e) {
-    if (active) error.value = describeError(e) + '。若应用结果不确定，请勿重复操作，等待回滚后重新读取。'
+    if (active) {
+      error.value = describeError(e) + '。若应用结果不确定，请勿重复操作，等待回滚后重新读取。'
+      if (auth.canManage) pending.value = api.reservations.currentPending()
+    }
   } finally { if (active) busy.value = false }
 }
 async function finish(keep: boolean): Promise<void> {
@@ -61,9 +64,27 @@ async function finish(keep: boolean): Promise<void> {
   } catch (e) { if (active) error.value = describeError(e) + '。结果不确定，请等待超时后重新读取。' }
   finally {
     if (active) {
-      pending.value = null
+      pending.value = auth.canManage ? api.reservations.currentPending() : null
       busy.value = false
       if (success) await refresh()
+    }
+  }
+}
+async function cleanup(): Promise<void> {
+  if (busy.value || !auth.canManage) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api.reservations.cleanup()
+    if (active) {
+      pending.value = null
+      message.value = '本次残留暂存已清理，请核对实际静态绑定。'
+    }
+  } catch (e) { if (active) error.value = describeError(e) }
+  finally {
+    if (active) {
+      busy.value = false
+      if (!pending.value) await refresh()
     }
   }
 }
@@ -71,11 +92,8 @@ onMounted(() => {
   void refresh()
   timer = setInterval(() => {
     clock.value = Date.now()
-    if (pending.value && seconds.value === 0 && !busy.value) {
-      pending.value = null
-      message.value = '确认窗口已结束，请重新读取路由器配置以核对回滚结果。'
-      void refresh()
-    }
+    if (pending.value && seconds.value === 0 && !busy.value && !error.value)
+      message.value = '确认窗口已结束。等待原生回滚完成后清理本次暂存并核对配置。'
   }, 1000)
 })
 onBeforeUnmount(() => { active = false; if (timer) clearInterval(timer); snapshot.value = null })
@@ -94,6 +112,7 @@ onBeforeUnmount(() => { active = false; if (timer) clearInterval(timer); snapsho
       <div class="row" style="flex-wrap: wrap; gap: 8px">
         <button class="primary" :disabled="busy || seconds === 0" @click="finish(true)">确认保留</button>
         <button class="pill" :disabled="busy || seconds === 0" @click="finish(false)">立即回滚</button>
+        <button v-if="seconds === 0" class="pill" :disabled="busy" @click="cleanup()">清理本次暂存并重新读取</button>
       </div>
     </div>
     <template v-else-if="snapshot">

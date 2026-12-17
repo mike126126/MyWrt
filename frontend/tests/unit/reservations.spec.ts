@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '@/api/client'
+import type { Transport } from '@/api/transport'
 import { createReservationApi, matchesReservationDelta, parseLeaseCandidates, parseReservations } from '@/api/reservations'
 const mac = '02:00:00:00:00:01', ip = '192.168.88.101', section = 'mywrt_lease_020000000001'
 const delta = { changes: { dhcp: [['set',section,'host'], ['set',section,'mac',mac], ['set',section,'ip',ip]] } }
@@ -7,17 +8,21 @@ const lease = { dhcp_leases: [{ macaddr: mac, ipaddr: ip, expires: 600 }] }
 function setup(extra: Record<string, unknown> = {}) {
   const calls: { method: string; args: unknown }[] = []
   let staged = false
+  let applied = false
   const call = vi.fn(async (_sid: string, object: string, method: string, args?: Record<string, unknown>) => {
     calls.push({ method, args })
     if (object === 'session' && method === 'login') return { ubus_rpc_session: 'sid-test', expires: 1800 }
     if (object === 'session' && method === 'access') return { access: extra.denied !== true }
     if (object === 'luci-rpc') return lease
-    if (method === 'get') return { values: extra.values ?? {} }
+    if (method === 'get') return { values: extra.values ?? (applied ? { [section]: { '.type': 'host', mac, ip } } : {}) }
     if (method === 'changes') return extra.changes ?? (staged ? delta : { changes: {} })
     if (method === 'add') { staged = true; return { section } }
+    if (method === 'apply') { staged = false; applied = true }
+    if (method === 'rollback') { staged = true; applied = false }
+    if (method === 'revert') staged = false
     return {}
   })
-  const client = new ApiClient({ kind: 'router', call })
+  const client = new ApiClient({ kind: 'router', call: call as Transport['call'] })
   return { client, calls, api: createReservationApi(client) }
 }
 describe('native DHCP reservation transaction', () => {
@@ -54,6 +59,7 @@ describe('native DHCP reservation transaction', () => {
     await api.stage('add',mac,ip)
     await api.finish(false)
     expect(calls.filter(c=>c.method==='rollback')).toHaveLength(1)
+    expect(calls.filter(c=>c.method==='revert')).toHaveLength(1)
     expect(calls.some(c=>c.method==='confirm')).toBe(false)
   })
 })
