@@ -1,9 +1,10 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
+import {configPermissions,exactDeltas,uciValues,type UciTransaction} from './uci-transaction'
 type Value=boolean|string|null
 export interface PluginFlag {label:string;value:Value}
-export interface PluginAccessRow {enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
-export interface PluginSummary {kind:'nikki'|'oaf';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean}
+export interface PluginAccessRow {section:string;editable:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
+export interface PluginSummary {kind:'nikki'|'oaf';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean}
 const flag=(v:unknown):boolean|null=>v==='1'||v===1||v===true?true:v==='0'||v===0||v===false?false:null
 const mode=(v:unknown,allowed:string[]):string|null=>typeof v==='string'&&allowed.includes(v)?v:null
 const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
@@ -11,6 +12,18 @@ const values=(raw:unknown)=>obj(obj(raw)?.values)
 const list=(v:unknown,regex:RegExp):string[]=>{
   const items=Array.isArray(v)?v:typeof v==='string'?v.split(/\s+/):[]
   return items.filter((x):x is string=>typeof x==='string'&&regex.test(x)).slice(0,100)
+}
+// Only a pre-existing single-MAC rule with explicitly stored boolean flags
+// is eligible. Never create/reorder rules or reinterpret IP/CIDR conditions.
+export function editableNikkiRule(section:string,value:unknown):{mac:string;dns:boolean;proxy:boolean}|null{
+  const s=obj(value)
+  if(!s||!/^cfg[0-9a-f]+$|^[A-Za-z0-9_]{1,64}$/.test(section)||s['.type']!=='lan_access_control'||
+      s.enabled!=='1'||!['0','1'].includes(String(s.dns))||!['0','1'].includes(String(s.proxy))||
+      typeof s.dns!=='string'||typeof s.proxy!=='string'||
+      Object.keys(s).some(k=>!k.startsWith('.')&&!['enabled','mac','dns','proxy'].includes(k)))return null
+  const mac=Array.isArray(s.mac)&&s.mac.length===1?s.mac[0]:typeof s.mac==='string'?s.mac:null
+  if(typeof mac!=='string'||!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)||mac==='00:00:00:00:00:00'||(Number.parseInt(mac.slice(0,2),16)&1)!==0)return null
+  return {mac:mac.toUpperCase(),dns:s.dns==='1',proxy:s.proxy==='1'}
 }
 export function parseNikki(raw:unknown):PluginSummary {
   const rows=values(raw)
@@ -23,8 +36,10 @@ export function parseNikki(raw:unknown):PluginSummary {
     {label:'TCP 代理方式',value:mode(proxy.tcp_mode,['redirect','tproxy','tun'])},
     {label:'UDP 代理方式',value:mode(proxy.udp_mode,['tproxy','tun'])},
   ]
-  const acl=Object.values(rows).map(obj).filter(s=>s?.['.type']==='lan_access_control')
-  const rules=acl.slice(0,100).map(s=>({
+  const acl=Object.entries(rows).map(([section,v])=>({section,s:obj(v)})).filter(r=>r.s?.['.type']==='lan_access_control')
+    .sort((a,b)=>Number(a.s?.['.index']??0)-Number(b.s?.['.index']??0))
+  const rules=acl.slice(0,100).map(({section,s})=>({
+    section,editable:!!editableNikkiRule(section,s),
     enabled:flag(s?.enabled),dns:flag(s?.dns),proxy:flag(s?.proxy),
     macs:list(s?.mac,/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/),
     ipv4:list(s?.ip,/^[0-9.]{7,15}$/),
@@ -43,7 +58,7 @@ export function parseOaf(raw:unknown):PluginSummary {
   if(flags.every(f=>f.value===null))throw new ApiError('unsupported','FWX 配置结构未知')
   return {kind:'oaf',flags,rules:[],truncated:false}
 }
-export function createPluginConfigApi(client:ApiClient){
+export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
   return {
     async read(id:string,signal?:AbortSignal):Promise<PluginSummary|null>{
       const config=id==='nikki'?'nikki':['openappfilter','fwx-appfilter'].includes(id)?'fwx':null
@@ -60,7 +75,26 @@ export function createPluginConfigApi(client:ApiClient){
         if(!sections)throw new ApiError('invalid','插件配置响应异常')
         for(const [name,s] of Object.entries(sections))all[name]=s
       }
-      return config==='nikki'?parseNikki({values:all}):parseOaf({values:all})
+      const result=config==='nikki'?parseNikki({values:all}):parseOaf({values:all})
+      result.canEdit=config==='nikki'&&await configPermissions(client,'nikki',['set'])
+      return result
+    },
+    async setNikkiRule(section:string,mac:string,oldDns:boolean,oldProxy:boolean,dns:boolean,proxy:boolean){
+      return tx.run(async()=>{
+        if([oldDns,oldProxy,dns,proxy].some(v=>typeof v!=='boolean'))throw new ApiError('invalid','无效开关')
+        const all=uciValues(await client.callRead('uci','get',{config:'nikki',type:'lan_access_control'}))
+        const before=editableNikkiRule(section,all[section])
+        if(!before||before.mac!==mac.toUpperCase()||before.dns!==oldDns||before.proxy!==oldProxy)
+          throw new ApiError('invalid','规则已变化或不是受支持的单 MAC 规则，请重新读取')
+        const values:Record<string,string>={}
+        if(dns!==oldDns)values.dns=dns?'1':'0'
+        if(proxy!==oldProxy)values.proxy=proxy?'1':'0'
+        if(!Object.keys(values).length)throw new ApiError('invalid','配置没有变化')
+        return {config:'nikki',verifyType:'lan_access_control',method:'set',args:{section,values},
+          label:'Nikki 设备代理/DNS '+before.mac,
+          matches:raw=>exactDeltas(raw,'nikki',Object.entries(values).map(([k,v])=>['set',section,k,v])),
+          verify:rows=>{const r=editableNikkiRule(section,rows[section]);return !!r&&r.mac===before.mac&&r.dns===dns&&r.proxy===proxy}}
+      })
     }
   }
 }

@@ -345,3 +345,26 @@ calluci apply '{"rollback":true,"timeout":10}'
 calluci rollback '{}'
 calluci revert '{"config":"system"}'
 echo 'Pinned real rpcd: local DNS and NTP delta and rollback: PASS'
+
+# Nikki configuration-only fixture. Verify scoped type reads and exact changes;
+# this does not start/reload Nikki or validate actual proxy traffic.
+cat > "$fixture/config/nikki" <<'EOF'
+config proxy 'proxy'
+	option enabled '1'
+config lan_access_control 'fixture_mac'
+	option enabled '1'
+	list mac '02:00:00:00:00:01'
+	option dns '0'
+	option proxy '1'
+EOF
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"nikki\",\"read\"],[\"nikki\",\"write\"]]}"
+calluci get '{"config":"nikki","type":"lan_access_control"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert set(v)=={"fixture_mac"} and v["fixture_mac"]["mac"]==["02:00:00:00:00:01"],v'
+calluci set '{"config":"nikki","section":"fixture_mac","values":{"dns":"1","proxy":"0"}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert set(v)=={"nikki"} and sorted(v["nikki"])==sorted([["set","fixture_mac","dns","1"],["set","fixture_mac","proxy","0"]]),v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci get '{"config":"nikki","type":"lan_access_control"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["fixture_mac"]["dns"]=="1" and v["fixture_mac"]["proxy"]=="0",v'
+calluci rollback '{}'
+calluci revert '{"config":"nikki"}'
+calluci get '{"config":"nikki","type":"lan_access_control"}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["values"]; assert v["fixture_mac"]["dns"]=="0" and v["fixture_mac"]["proxy"]=="1",v'
+echo 'Pinned real rpcd: Nikki scoped read, exact switch delta and rollback: PASS'

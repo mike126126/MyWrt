@@ -517,7 +517,7 @@ export function createApiModules(client: ApiClient) {
     accounting: createAccountingApi(client),
     files: createFilesApi(client),
     applications,
-    pluginConfig: createPluginConfigApi(client),
+    pluginConfig: createPluginConfigApi(client,transaction),
     packages,
     diagnostics,
     probes: createProbeApi(client),

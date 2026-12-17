@@ -5,7 +5,8 @@ import type { SessionInfo } from '@/types/models'
 export type UciSection = Record<string, unknown>
 export type UciDelta = unknown[]
 export interface UciPlan {
-  config: 'dhcp' | 'firewall' | 'network' | 'system'
+  config: 'dhcp' | 'firewall' | 'network' | 'system' | 'nikki'
+  verifyType?: 'lan_access_control'
   method: 'add' | 'delete' | 'set'
   args: Record<string, unknown>
   label: string
@@ -121,7 +122,7 @@ export function createUciTransaction(client: ApiClient) {
       await client.callWrite('uci','apply',{rollback:true,timeout:TIMEOUT},{timeout:20_000})
       same(sid)
       if (!noChanges(await client.callRead('uci','changes')) ||
-          !plan.verify(uciValues(await client.callRead('uci','get',{config:plan.config}))))
+          !plan.verify(uciValues(await client.callRead('uci','get',{config:plan.config,...(plan.verifyType?{type:plan.verifyType}:{})}))))
         throw new ApiError('invalid','应用结果与预期不一致，禁止确认')
       same(sid)
       active.confirmedApply = true
@@ -145,7 +146,7 @@ export function createUciTransaction(client: ApiClient) {
     try {
       if (keep) {
         if (!a.confirmedApply || !noChanges(await client.callRead('uci','changes')) ||
-          !a.plan.verify(uciValues(await client.callRead('uci','get',{config:a.plan.config}))))
+          !a.plan.verify(uciValues(await client.callRead('uci','get',{config:a.plan.config,...(a.plan.verifyType?{type:a.plan.verifyType}:{})}))))
           throw new ApiError('invalid','配置状态不一致，禁止确认')
         same(sid)
         if (Date.now() >= a.status.deadline) throw new ApiError('invalid','确认窗口已结束')

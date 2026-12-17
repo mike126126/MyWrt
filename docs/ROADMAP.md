@@ -55,3 +55,5 @@
 - 网络诊断专用页面复用现有 LuCI file.exec ACL、固定二进制/参数、单次明确触发，无通用执行接口及自动外网探测。Harbor 支持 /mnt 下 ≤64 KiB 普通文件原生 ACL 下载；文件写入仍未开放。
 
 - 插件专用只读配置面板：依据上游 Nikki `nikki/files/nikki.conf` 与 LuCI `nikki/proxy.js` 结构展示 DNS/代理选项及 LAN 控制规则；FWX/OpenAppFilter 根据上游 fwx.config 展示应用过滤/MAC 过滤/记录开关。仅调用现有 ACL 下有限类型的 UCI 读取，不显示订阅、密钥或完整配置。不宣称规则生效，不自动修改代理。Tailscale 深度配置仍待专项开发。
+
+- Nikki 首个专用写入：仅允许已有启用且只有一个 MAC 条件的标准 LAN 访问控制规则，编辑其已明确保存的 dns/proxy 两个开关。保留规则顺序，不创建、删除或改写其他条件；使用原生 ACL、共享事务、按类型读取校验与回滚。上游 Nikki init 有 procd reload trigger，但隔离 rpcd 测试不验证真实流量或 reload 效果。FWX 仍只读，全面禁网不是此功能。

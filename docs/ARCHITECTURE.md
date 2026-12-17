@@ -68,3 +68,5 @@ P1 网络专用配置增加现有静态 LAN 子网的 DHCP 地址池（保留网
 本地 PWA 配置事务与软件包变更互斥：发起 UCI 写入前读取实际 updater 状态，非安全空闲时拒绝；本地待确认 UCI 事务阻止 MyWrt 软件包升级/回退及主动 PWA 刷新。其他浏览器、SSH、第三方 LuCI 并发操作不在本地锁保护范围内，待确认期间勿执行其他管理操作。恢复自动 DNS 仅删除标准 DHCP WAN 的 dns/peerdns 配置选项，回到 netifd 默认行为。
 
 局域网 DNS 仅操作单实例 dnsmasq 的命名 domain 记录，检查同名 host/domain/cname，不修改第三方记录、插件 DNS 或通用 dnsmasq 参数；NTP 仅修改现有标准 timeserver 的 server 列表，启动项仅查询实际 init_enabled。使用共享 UCI 事务和原生 ACL，实际 DNS 接管与 NTP 同步效果仍需真机测试。
+
+Nikki 专用写入使用有限 UCI 类型读取与精确单 MAC 规则校验，明确拒绝未知字段、禁用规则和 IP 条件，只有现存 dns/proxy 两项变化可提交。其他规则不重排。共享事务验证读取可限制为 lan_access_control 类型，避免读取完整配置；原生 ACL 不变。
