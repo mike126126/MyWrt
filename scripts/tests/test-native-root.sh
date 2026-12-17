@@ -474,3 +474,45 @@ calluci apply '{"rollback":true,"timeout":10}'
 calluci rollback '{}'
 calluci revert '{"config":"nikki"}'
 echo 'Pinned real rpcd: Nikki append delta and rollback: PASS'
+
+# Multiple independent native configs must be covered by the SAME rollback.
+# The fixture remains on a private bus and contains no real network state.
+cat >> "$fixture/config/firewall" <<'EOF'
+config redirect 'mywrt_dnat_tcp_8080'
+	option name 'MyWrt TCP 8080'
+	option src 'wan'
+	option dest 'lan'
+	option family 'ipv4'
+	option proto 'tcp'
+	option src_dport '8080'
+	option dest_ip '192.168.88.101'
+	option dest_port '80'
+	option target 'DNAT'
+EOF
+for cfg in network dhcp firewall; do cp "$fixture/config/$cfg" "$fixture/$cfg.batch-before"; done
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"network\",\"read\"],[\"network\",\"write\"],[\"firewall\",\"read\"],[\"firewall\",\"write\"],[\"dhcp\",\"read\"],[\"dhcp\",\"write\"]]}"
+calluci set '{"config":"network","section":"lan","values":{"ipaddr":"192.168.90.1"}}'
+calluci set '{"config":"dhcp","section":"mywrt_lease_020000000001","values":{"ip":"192.168.90.101"}}'
+calluci set '{"config":"firewall","section":"mywrt_dnat_tcp_8080","values":{"dest_ip":"192.168.90.101"}}'
+calluci changes '{}' > "$work/batch-delta.json"
+python3 - "$work/batch-delta.json" <<'PY'
+import json, sys
+v=json.load(open(sys.argv[1]))["changes"]
+assert v=={"network":[["set","lan","ipaddr","192.168.90.1"]],"dhcp":[["set","mywrt_lease_020000000001","ip","192.168.90.101"]],"firewall":[["set","mywrt_dnat_tcp_8080","dest_ip","192.168.90.101"]]},v
+PY
+calluci apply '{"rollback":true,"timeout":10}'
+grep -q '192.168.90.1' "$fixture/config/network"
+grep -q '192.168.90.101' "$fixture/config/dhcp"
+grep -q '192.168.90.101' "$fixture/config/firewall"
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+calluci rollback '{}'
+for cfg in network dhcp firewall; do cmp "$fixture/config/$cfg" "$fixture/$cfg.batch-before"; done
+calluci changes '{}' > "$work/batch-restored.json"
+python3 - "$work/batch-delta.json" "$work/batch-restored.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))==json.load(open(sys.argv[2]))
+PY
+for cfg in firewall dhcp network; do calluci revert "{\"config\":\"$cfg\"}"; done
+calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
+echo 'Pinned real rpcd: network/DHCP/firewall joint apply and exact full rollback: PASS'

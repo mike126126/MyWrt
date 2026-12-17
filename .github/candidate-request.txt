@@ -31,3 +31,4 @@ Consolidated integration candidate: firewall isolation, LAN migration, Nikki hea
 # final background PWA update and activation checks
 # final guarded multi-config LAN dependency migration
 # fix activation navigation test and reservation pool validation; exam signature diagnostics
+# final native three-config migration regression
