@@ -77,7 +77,21 @@ export function createFwxNativeApi(client:ApiClient,tx:UciTransaction){
     return parseNativeWhite(await request(methods[mode][0],mode==='recordwhite'?{page:1,page_size:200}:{}))
   }
   const rules=async()=>parseFilterRules(await request('get_filter_rules',{}))
+  async function workMode(){
+    const r=nativeFwxData(await request('get_work_mode',{}))
+    if(r?.work_mode!==0&&r?.work_mode!==1)throw new ApiError('unsupported','未识别到 FWX 工作模式')
+    return r.work_mode
+  }
   return {
+    async workMode(){return {mode:await workMode(),canWrite:await allowed('fwx')}},
+    async setWorkMode(before:0|1,next:0|1){
+      if(![0,1].includes(before)||![0,1].includes(next)||before===next)return bad('工作模式无效或无变化')
+      return guarded('fwx',async()=>{
+        if(await workMode()!==before)return bad('工作模式已变化')
+        nativeFwxData(await request('set_work_mode',{work_mode:next},true))
+        if(await workMode()!==next)return bad('未核对工作模式，请勿重复执行')
+      })
+    },
     async whitelist(mode:WhiteMode){const macs=await whiteRows(mode);return {macs,candidates:await candidates(),canWrite:await allowed(methods[mode][3])}},
     async changeWhite(mode:WhiteMode,before:string[],mac:string,remove:boolean){
       if(!Object.hasOwn(methods,mode)||!validFwxMac(mac.toUpperCase())||typeof remove!=='boolean')return bad('MAC 或操作无效')

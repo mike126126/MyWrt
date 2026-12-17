@@ -1,2 +1,2 @@
 v0.1.0-alpha.1-test.8
-build-only; no publication; refreshed after dedicated configuration expansion
+build-only; no publication; refreshed after work mode and access controls

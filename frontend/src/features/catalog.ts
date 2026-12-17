@@ -149,7 +149,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   buildGroup(2, '网络接口', 2, 0, [
     ['wan', '互联网 · WAN', 'WAN 状态、DHCP/静态/PPPoE 协议及 DNS', 'wan', 'available'],
     ['lan', '局域网 · LAN', 'LAN 状态、管理地址及 DHCP 地址池', 'lan', 'available'],
-    ['mode', '工作模式', '路由模式与旁路模式', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['mode', '工作模式', 'FWX 网关与旁路处理模式', 'configuration', 'available'],
     ['dhcp', 'DHCP 服务', 'DHCP 租期及局域网自定义 DNS', 'dhcp', 'available'],
     ['ipv6', 'IPv6', '实际 IPv6 状态及现有前缀配置', 'configuration', 'available'],
     ['route', '静态路由', '受限 IPv4 静态路由增删', 'configuration', 'available'],
@@ -158,7 +158,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['radio', '无线射频', '频段、信道与带宽（按硬件能力检测）', 'wireless', 'available'],
     ['wifi', '无线接口', '现有 AP 名称与隐藏状态配置', 'wireless', 'available'],
     ['guest', '访客网络', '现有 guest AP 名称及客户端隔离', 'configuration', 'available'],
-    ['roam', '接入控制', '按设备管理无线接入权限', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['roam', '接入控制', '现有 AP MAC 拒绝列表', 'configuration', 'available'],
   ]),
   buildGroup(2, '防火墙与转发', 4, 2, [
     ['firewall', '防火墙设置', '实际区域及策略配置（只读）', 'configuration', 'available'],

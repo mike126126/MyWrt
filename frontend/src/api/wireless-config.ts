@@ -1,6 +1,8 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
-import {configPermissions,exactDeltas,uciValues,type UciSection,type UciTransaction} from './uci-transaction'
+import {configPermissions,exactDeltas,uciValues,type UciSection,type UciTransaction,type UciDelta} from './uci-transaction'
+import {validFwxMac} from './fwx-control'
+import {parseLeaseCandidates} from './reservations'
 
 const list=(v:unknown):string[]=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):typeof v==='string'?v.split(/\s+/).filter(Boolean):[]
 const str=(v:unknown)=>typeof v==='string'?v:''
@@ -24,12 +26,44 @@ export function projectWireless(rows:Record<string,UciSection>):WirelessRow[]{
         (s.isolate===undefined||bool(s.isolate)!==null)}
   })
 }
+export function projectMacAccess(s:UciSection){
+  const mode=s.macfilter===undefined||s.macfilter==='disable'?'disable':s.macfilter==='deny'?'deny':s.macfilter==='allow'?'allow':'unknown'
+  const macs=Array.isArray(s.maclist)?s.maclist:typeof s.maclist==='string'?[s.maclist]:s.maclist===undefined?[]:null
+  if(!macs||macs.length>128||macs.some(m=>typeof m!=='string'||!validFwxMac(m.toUpperCase()))||new Set(macs.map(m=>String(m).toUpperCase())).size!==macs.length)return {mode:'unknown',macs:[] as string[]}
+  return {mode,macs:macs.map(m=>String(m).toUpperCase())}
+}
 export function createWirelessApi(client:ApiClient,tx:UciTransaction){
   const read=async()=>uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-iface'}))
   return {
     async read(){
       const rows=projectWireless(await read())
       return {rows,canWrite:await configPermissions(client,'wireless',['set'])}
+    },
+    async access(){
+      const all=await read(),r=projectWireless(all)
+      return {rows:r.filter(x=>x.editable).map(x=>({section:x.section,ssid:x.ssid,...projectMacAccess(all[x.section]!)})),
+        candidates:parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4})),canWrite:await configPermissions(client,'wireless',['set','delete'])}
+    },
+    async changeAccess(section:string,before:string[],macInput:string,remove:boolean){
+      return tx.run(async()=>{
+        const all=await read(),s=all[section],row=projectWireless(all).find(r=>r.section===section)
+        const mac=macInput.toUpperCase()
+        if(!s||!row?.editable||!validFwxMac(mac)||typeof remove!=='boolean')throw new ApiError('invalid','无线接口或 MAC 无效')
+        const access=projectMacAccess(s)
+        if(!['deny','disable'].includes(access.mode)||JSON.stringify(before)!==JSON.stringify(access.macs)||access.macs.includes(mac)!==remove||
+          (access.mode==='disable'&&access.macs.length))throw new ApiError('unsupported','仅支持现有空关闭列表或明确拒绝列表，保留允许列表及非标准规则')
+        if(!remove&&!(parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))).some(r=>r.mac===mac))throw new ApiError('invalid','目标没有唯一有效租约')
+        const next=remove?access.macs.filter(m=>m!==mac):[...access.macs,mac]
+        if(next.length>128)throw new ApiError('invalid','拒绝列表过大')
+        const values:Record<string,string|string[]>={macfilter:'deny',maclist:next},delta:UciDelta[]=[]
+        if(s.macfilter!=='deny')delta.push(['set',section,'macfilter','deny'])
+        if(s.maclist!==undefined)delta.push(['remove',section,'maclist'])
+        for(const m of next)delta.push(['list-add',section,'maclist',m])
+        return {config:'wireless',verifyType:'wifi-iface',method:next.length?'set':'delete',args:next.length?{section,values}:{section,option:'maclist'},
+          label:'无线拒绝列表 '+row.ssid,
+          matches:raw=>exactDeltas(raw,'wireless',delta),
+          verify:rows=>{const r=rows[section];if(!r)return false;const p=projectMacAccess(r);return p.mode==='deny'&&JSON.stringify(p.macs)===JSON.stringify(next)}}
+      })
     },
     async radios(){
       const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}))
