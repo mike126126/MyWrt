@@ -14,6 +14,7 @@ function setup(extra: Record<string, unknown> = {}) {
     if (object === 'session' && method === 'login') return { ubus_rpc_session: 'sid-test', expires: 1800 }
     if (object === 'session' && method === 'access') return { access: extra.denied !== true }
     if (object === 'luci-rpc') return lease
+    if (object === 'mywrt.update' && method === 'status') return { ok: true, state: 'idle' }
     if (method === 'get') return { values: extra.values ?? (applied ? { [section]: { '.type': 'host', mac, ip } } : {}) }
     if (method === 'changes') return extra.changes ?? (staged ? delta : { changes: {} })
     if (method === 'add') { staged = true; return { section } }

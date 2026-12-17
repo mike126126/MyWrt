@@ -28,6 +28,7 @@ describe('LAN pool and port-forward safety',()=>{
     const call=vi.fn(async(_sid:string,obj:string,method:string,args?:Record<string,unknown>)=>{
       if(obj==='session'&&method==='login')return {ubus_rpc_session:'sid-test',expires:1800}
       if(obj==='session'&&method==='access')return {access:true}
+      if(obj==='mywrt.update'&&method==='status')return {ok:true,state:'idle'}
       if(method==='get')return {values:sections}
       if(method==='changes')return {changes:deltas.length?{system:deltas}:{}}
       if(method==='set'){deltas=[['set','system','hostname','new']];return {}}
@@ -41,9 +42,13 @@ describe('LAN pool and port-forward safety',()=>{
     await config.setSetting('hostname','new')
     expect(tx.currentPending()?.label).toContain('new')
     await expect(config.setSetting('hostname','next')).rejects.toThrow('已有配置事务')
+    const upgrade=vi.fn(async()=>true)
+    await expect(tx.guardUpdate(upgrade)).rejects.toThrow('待确认配置')
+    expect(upgrade).not.toHaveBeenCalled()
     expect(call.mock.calls.some(c=>c[2]==='confirm')).toBe(false)
     await tx.finish(true)
     expect(tx.currentPending()).toBeNull()
+    expect(await tx.guardUpdate(upgrade)).toBe(true)
     expect(call.mock.calls.filter(c=>c[2]==='confirm')).toHaveLength(1)
     expect(exactDeltas({changes:{system:[['set','system','hostname','new']]}},'system',[['set','system','hostname','new']])).toBe(true)
   })

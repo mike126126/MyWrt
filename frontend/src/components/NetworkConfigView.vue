@@ -42,7 +42,7 @@ async function execute(fn:()=>Promise<unknown>,status:string){
 function addRule(){void execute(()=>api.configuration.restrict(mac.value,props.mode==='mac'?start.value:'',props.mode==='mac'?stop.value:''),'临时规则已应用，核对后确认。')}
 function removeRule(r:NonNullable<typeof rules.value>['rules'][number]){void execute(()=>api.configuration.restrict(r.mac,r.start,r.stop,true),'临时移除已应用，核对后确认。')}
 function save(){void execute(()=>api.configuration.setSetting(props.mode as 'wan'|'dhcp'|'hostname',input.value.trim()),'临时配置已应用，核对后确认。')}
-function savePool(){void execute(()=>api.configuration.setPool(poolStart.value.trim(),poolLimit.value.trim()),'临时地址池已应用，核对后确认。')}
+function savePool(){void execute(()=>api.configuration.setPool(String(poolStart.value).trim(),String(poolLimit.value).trim()),'临时地址池已应用，核对后确认。')}
 function saveForward(){if(exposure.value)void execute(()=>api.configuration.setForward(protocol.value,Number(external.value),target.value,Number(internal.value)),'临时转发已应用；请核对目标服务和访问范围。')}
 function removeForward(r:NonNullable<typeof ports.value>['entries'][number]){void execute(()=>api.configuration.setForward(r.proto as 'tcp'|'udp',Number(r.external),r.ip,Number(r.internal),true),'临时移除转发已应用，核对后确认。')}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
@@ -119,6 +119,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
           <input v-model="input" :disabled="busy||!setting.canWrite||!setting.supported">
         </label>
         <button class="primary" :disabled="busy||!setting.canWrite||!setting.supported||!input.trim()" @click="save">临时应用配置</button>
+        <button v-if="mode==='wan'" class="pill" :disabled="busy||!setting.canWrite||!setting.supported" @click="execute(()=>api.configuration.resetWanDns(),'临时恢复自动 DNS 已应用，核对后确认。')">恢复默认自动 DNS</button>
       </template>
     </template>
   </template>

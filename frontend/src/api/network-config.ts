@@ -44,7 +44,9 @@ export function parseLanSubnet(s:UciSection|undefined):LanSubnet|null {
   if(!s||s['.type']!=='interface'||s.proto!=='static')return null
   const addresses=asList(s.ipaddr)
   if(addresses.length!==1)return null
-  const [address,embedded]=addresses[0]!.split('/')
+  const parts=addresses[0]!.split('/')
+  if(parts.length>2||(parts.length===2&&!/^\d{1,2}$/.test(parts[1]??'')))return null
+  const [address,embedded]=parts
   const gateway=ipv4Number(address??'')
   if(gateway===null||!ipv4Dns(address??''))return null
   const mask=typeof s.netmask==='string'?ipv4Number(s.netmask):null
@@ -155,7 +157,7 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
     const [section,s]=mode==='wan'?uniqueSection(sections,'interface',s=>s['.name']==='wan'||s===sections.wan):
       mode==='dhcp'?uniqueSection(sections,'dhcp',s=>s.interface==='lan'):uniqueSection(sections,'system',()=>true)
     const supported=mode!=='wan'||s.proto==='dhcp'
-    return {section,supported,canWrite:await configPermissions(client,config,['set']),value:mode==='wan'?asList(s.dns).join(', '):mode==='dhcp'?String(s.leasetime??''):String(s.hostname??''),peerDns:mode==='wan'&&s.peerdns!=='0'}
+    return {section,supported,canWrite:await configPermissions(client,config,mode==='wan'?['set','delete']:['set']),value:mode==='wan'?asList(s.dns).join(', '):mode==='dhcp'?String(s.leasetime??''):String(s.hostname??''),peerDns:mode==='wan'&&s.peerdns!=='0'}
   }
   async function setSetting(mode:'wan'|'dhcp'|'hostname',input:string){
     return tx.run(async()=>{
@@ -175,6 +177,19 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
       }
       if(!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(input))throw new ApiError('invalid','主机名必须为 1 至 63 位字母、数字或中划线')
       return changePlan(config,section,before,{hostname:input},'系统主机名 '+input)
+    })
+  }
+  async function resetWanDns(){
+    return tx.run(async()=>{
+      const sections=await read('network'),before=sections.wan
+      if(!before||before['.type']!=='interface'||before.proto!=='dhcp')
+        throw new ApiError('unsupported','仅支持标准 DHCP WAN 自动 DNS')
+      const options=['dns','peerdns'].filter(k=>Object.hasOwn(before,k))
+      if(!options.length)throw new ApiError('invalid','已经是默认自动 DNS 配置')
+      return {config:'network',method:'delete',args:{section:'wan',options},
+        label:'WAN 恢复默认自动 DNS',
+        matches:raw=>exactDeltas(raw,'network',options.map(k=>['remove','wan',k])),
+        verify:all=>!!all.wan&&all.wan.proto==='dhcp'&&options.every(k=>!Object.hasOwn(all.wan!,k))}
     })
   }
   async function pool(){
@@ -234,5 +249,5 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
         verify:sections=>remove?!Object.hasOwn(sections,section):!!sections[section]&&parseForward(section,sections[section]!).managed&&sameFields(fields(sections[section]!),values)}
     })
   }
-  return {restrictions,restrict,setting,setSetting,pool,setPool,ports,setForward}
+  return {restrictions,restrict,setting,setSetting,resetWanDns,pool,setPool,ports,setForward}
 }

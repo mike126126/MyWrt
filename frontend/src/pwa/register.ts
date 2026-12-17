@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import type { PwaUpdateState } from '@/types/models'
+import { api } from '@/api'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -119,6 +120,12 @@ export function initPwa(): void {
 
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (isReloading) return
+        // Initial control or another tab's activation must not interrupt
+        // an in-flight form, login or native rollback confirmation.
+        if (api.transaction.hasUnresolved() || document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) {
+          pwaState.updateReady = true
+          return
+        }
         isReloading = true
         window.location.reload()
       })
@@ -138,9 +145,10 @@ export function initPwa(): void {
 }
 
 export function applyPwaUpdate(): void {
-  if (waitingWorker) {
+  if (api.transaction.hasUnresolved()) return
+  if (waitingWorker && waitingWorker.state === 'installed') {
     waitingWorker.postMessage({ type: 'SKIP_WAITING' })
-  } else if (pwaState.pendingVersion) {
+  } else if (pwaState.pendingVersion || pwaState.updateReady) {
     window.location.reload()
   }
 }

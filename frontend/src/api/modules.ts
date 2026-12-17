@@ -403,11 +403,11 @@ export function createApiModules(client: ApiClient) {
       version = '',
       source: UpdateSource = 'auto',
     ): Promise<{ ok: boolean; taskId?: string; error?: string }> {
-      const res = await client.callWrite<Record<string, unknown>>('mywrt.update', 'start', {
+      const res = await transaction.guardUpdate(() => client.callWrite<Record<string, unknown>>('mywrt.update', 'start', {
         channel,
         version,
         source,
-      })
+      }))
       return {
         ok: Boolean(res.ok),
         taskId: typeof res.task_id === 'string' ? res.task_id : undefined,
@@ -460,12 +460,12 @@ export function createApiModules(client: ApiClient) {
     },
 
     async rollback(): Promise<{ ok: boolean; taskId?: string; state?: string; error?: string }> {
-      const res = await client.callWrite<Record<string, unknown>>(
+      const res = await transaction.guardUpdate(() => client.callWrite<Record<string, unknown>>(
         'mywrt.update',
         'rollback',
         {},
         { timeout: 60_000 },
-      )
+      ))
       return {
         ok: Boolean(res.ok),
         taskId: typeof res.task_id === 'string' ? res.task_id : undefined,

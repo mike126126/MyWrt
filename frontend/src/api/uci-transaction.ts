@@ -60,6 +60,17 @@ export async function configPermissions(client: ApiClient, config: string, metho
 export function createUciTransaction(client: ApiClient) {
   let active: Active | null = null
   let busy = false
+  let updateLocked = false
+  // One local app instance owns either a native UCI transaction or package
+  // mutation. A pending timer must never be interrupted by our own rpcd reload.
+  function hasUnresolved(): boolean {
+    return busy || !!(active && (active.sid === client.currentSession || Date.now() < active.status.recoverAfter))
+  }
+  async function guardUpdate<T>(fn:()=>Promise<T>):Promise<T> {
+    if (updateLocked || hasUnresolved()) throw new ApiError('invalid','请先完成待确认配置，再执行软件包升级或回退')
+    updateLocked = true
+    try { return await fn() } finally { updateLocked = false }
+  }
   function session(): SessionInfo {
     const sid = client.currentSession
     if (!sid || !client.isAuthenticated || client.mode !== 'router') throw new ApiError('auth', '需要真实路由器登录')
@@ -81,13 +92,19 @@ export function createUciTransaction(client: ApiClient) {
   async function run(build: () => Promise<UciPlan>): Promise<PendingConfig> {
     const sid = session()
     if (active && active.sid !== sid && Date.now() >= active.status.recoverAfter) active = null
-    if (busy || active) throw new ApiError('invalid','已有配置事务，请先确认或等待回滚并清理')
+    if (busy || active || updateLocked) throw new ApiError('invalid','已有配置事务或软件包操作，请先完成')
     busy = true
     let plan: UciPlan | null = null
     let writeAttempted = false
     let applyAttempted = false
     try {
       if (!noChanges(await client.callRead('uci','changes'))) throw new ApiError('invalid','存在未提交配置，请先处理')
+      // A package update may have been started before this app instance
+      // opened. Refuse writes if its real server-side task is still active.
+      const update = await client.callRead<Record<string,unknown>>('mywrt.update','status')
+      if (update.ok === false || typeof update.state !== 'string' ||
+          !['idle','completed','failed','cancelled','rolled-back'].includes(update.state))
+        throw new ApiError('invalid','无法确认 MyWrt 软件包更新处于安全空闲状态')
       plan = await build()
       same(sid)
       if (!await configPermissions(client,plan.config,[plan.method])) throw new ApiError('permission','缺少原生配置权限')
@@ -146,6 +163,6 @@ export function createUciTransaction(client: ApiClient) {
     busy=true
     try { await discard(a); active=null } finally {busy=false}
   }
-  return {run,finish,cleanup,currentPending}
+  return {run,finish,cleanup,currentPending,hasUnresolved,guardUpdate}
 }
 export type UciTransaction = ReturnType<typeof createUciTransaction>

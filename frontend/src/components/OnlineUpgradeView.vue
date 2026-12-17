@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '@/api'
-import { describeError } from '@/api/errors'
+import { ApiError, describeError } from '@/api/errors'
 import { applyPwaUpdate, checkForPwaUpdate, pwaState } from '@/pwa/register'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -74,7 +74,7 @@ async function pollTask(taskId: string): Promise<void> {
     }
   } catch (e) {
     // Session or rpcd may briefly restart during package upgrade; keep polling until recovered
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   }
 }
 
@@ -108,7 +108,7 @@ async function refreshStatus(): Promise<void> {
       startPolling(st.latestTaskId)
     }
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   } finally {
     loadingStatus.value = false
   }
@@ -125,7 +125,7 @@ async function onCheckUpdate(): Promise<void> {
       actionError.value = res.error
     }
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   } finally {
     checking.value = false
   }
@@ -145,7 +145,7 @@ async function onSavePreferences(): Promise<void> {
       ui.showToast('更新渠道与偏好已保存')
     }
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   }
 }
 
@@ -170,7 +170,7 @@ async function onConfirmStartUpdate(): Promise<void> {
     }
     startPolling(res.taskId)
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   }
 }
 
@@ -185,7 +185,7 @@ async function onCancelTask(): Promise<void> {
       ui.showToast('已请求安全取消')
     }
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   }
 }
 
@@ -202,7 +202,7 @@ async function onConfirmRollback(): Promise<void> {
     await refreshStatus()
     await checkForPwaUpdate()
   } catch (e) {
-    actionError.value = describeError(e)
+    actionError.value = e instanceof ApiError && e.kind === 'invalid' ? e.message : describeError(e)
   }
 }
 
@@ -221,6 +221,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
+    <p v-if="api.transaction.hasUnresolved()" class="banner error">存在待确认配置，暂不能升级或回退 MyWrt。请先确认或等待回滚。</p>
     <div v-if="loadingStatus" class="skeleton" style="margin: 12px 0; height: 22px" />
 
     <template v-else-if="status">

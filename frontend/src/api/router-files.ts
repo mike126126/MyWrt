@@ -20,10 +20,10 @@ export function createFilesApi(client:ApiClient){
   // Existing rpcd file ACL only, never elevate or use privileged shell commands.
   async function checkPath(path:string,kind:'directory'|'file',signal?:AbortSignal){
     if(!safeFilePath(path))throw new ApiError('invalid','路径超出受限文件管理范围')
-    const root=FILE_ROOTS.find(r=>path===r.path||path.startsWith(r.path+'/'))!
-    const relative=path.slice(root.path.length).split('/').filter(Boolean)
-    let curr=root.path
-    const paths=[curr,...relative.map(s=>(curr+='/'+s))]
+    // Check every ancestor, including ancestors of the allowed root. The
+    // server's native ACL/realpath checks remain authoritative for every RPC.
+    let curr=''
+    const paths=path.split('/').slice(1).map(s=>(curr+='/'+s))
     for(let i=0;i<paths.length;i++){
       const s=await client.callRead<{type?:string;size?:number}>('file','lstat',{path:paths[i]},{signal})
       if(s.type!==(i===paths.length-1?kind:'directory'))throw new ApiError('invalid','不跟随符号链接或特殊文件')
@@ -74,7 +74,9 @@ export function createFilesApi(client:ApiClient){
       finally{reader.releaseLock()}
       const blob=new Blob(chunks,{type:'application/gzip'})
       const header=new Uint8Array(await blob.slice(0,2).arrayBuffer())
-      if(header[0]!==31||header[1]!==139||client.currentSession!==session||signal?.aborted)throw new ApiError('invalid','未收到有效 gzip 备份')
+      // Header check only: a successful download is not proof the archive can
+      // be restored. The native restore workflow must validate it separately.
+      if(header[0]!==31||header[1]!==139||client.currentSession!==session||signal?.aborted)throw new ApiError('invalid','未收到 gzip 备份')
       return blob
     },
   }

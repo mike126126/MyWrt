@@ -45,7 +45,7 @@ async function download(){
       try{
         const a=document.createElement('a');a.href=url;a.download='openwrt-backup-'+new Date().toISOString().slice(0,10)+'.tar.gz'
         document.body.appendChild(a);a.click();a.remove()
-        message.value='路由器已返回备份文件，已发起下载；请检查设备下载目录。'
+        message.value='路由器已返回 gzip 备份，已发起下载；请检查下载目录。是否可恢复仍需独立校验。'
       }finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
     }catch(e){if(c.signal.aborted&&active){error.value='备份下载已取消或超时';busy.value=false}throw e}
     finally{clearTimeout(timer)}
