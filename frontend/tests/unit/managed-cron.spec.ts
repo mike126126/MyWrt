@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {managedCronLine,editManagedCron,cronOverview} from '@/api/maintenance'
+import {managedCronLine,editManagedCron,cronOverview,editExistingSchedule,editableCronSchedule} from '@/api/maintenance'
 describe('Managed cron operations',()=>{
   it('preserves unrelated jobs and only replaces exact managed commands',()=>{
     const existing='0 1 * * * /bin/example\n'
@@ -23,4 +23,12 @@ describe('Weekly maintenance schedule',()=>{
     expect(()=>managedCronLine('vnstat',3,0,[1,1])).toThrow()
     expect(()=>editManagedCron('0 3 * * 1-5 /etc/init.d/vnstat reload # mywrt-vnstat\n','vnstat',3,0,false)).toThrow()
   })
+})
+
+it('reschedules existing simple jobs while preserving commands and other lines',()=>{
+  const raw='# comment\n0 3 * * *   /bin/example --token secret\n1 4 * * * /bin/other\n'
+  expect(editExistingSchedule(raw,2,8,5,[2,4])).toBe('# comment\n5 8 * * 2,4   /bin/example --token secret\n1 4 * * * /bin/other\n')
+  expect(JSON.stringify(cronOverview(raw))).not.toContain('secret')
+  expect(editableCronSchedule('*/5 * * * * /bin/example')).toBeNull()
+  expect(()=>editExistingSchedule('0 3 * * * /etc/init.d/vnstat reload # mywrt-vnstat\n',1,8,5,[2])).toThrow()
 })

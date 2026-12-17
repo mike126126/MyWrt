@@ -6,3 +6,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated package catalog and optional package lifecycle
 # integrated Harbor transfer and device backup allowlist
 # final archive tree validation and consolidated acceptance checklist
+# integrated subnet routing and existing cron rescheduling

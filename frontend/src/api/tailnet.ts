@@ -1,6 +1,8 @@
 import type {ApiClient} from './client'
 import {ApiError} from './errors'
 import {configPermissions,exactDeltas,noChanges,uciValues,type UciTransaction} from './uci-transaction'
+import {parseLanSubnet} from './network-config'
+import {ipv4Network} from './routing-config'
 const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
 const str=(v:unknown,max=128)=>typeof v==='string'&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v:''
 const bool=(v:unknown)=>typeof v==='boolean'?v:null
@@ -14,6 +16,27 @@ function tailnetV4(v:unknown):v is string{
 export function exitNodeArgs(target:string){
   if(target!==''&&!tailnetV4(target))throw new ApiError('invalid','仅支持已知 Tailnet IPv4 出口节点')
   return ['set','--exit-node='+target]
+}
+export function routePrefs(raw:unknown){
+  const s=obj(raw),items=s?.AdvertiseRoutes
+  if(!s||typeof s.RouteAll!=='boolean'||(items!==null&&(!Array.isArray(items)||items.length>64)))throw new ApiError('unsupported','Tailscale 路由配置格式未知')
+  const routes=items===null?[]:items as unknown[]
+  const valid=(v:unknown):v is string=>{
+    if(typeof v!=='string'||v.length>64)return false
+    if(v==='0.0.0.0/0'||ipv4Network(v))return true
+    const m=v.match(/^([0-9a-fA-F:]+)\/(0|[1-9]\d{0,2})$/)
+    if(!m||!m[1]!.includes(':')||Number(m[2])>128)return false
+    try{new URL('http://['+m[1]+']/');return true}catch{return false}
+  }
+  if(!routes.every(valid)||new Set(routes).size!==routes.length)throw new ApiError('unsupported','Tailscale 路由列表格式未知')
+  return {accept:s.RouteAll,routes:[...routes].sort()}
+}
+export function lanRouteArgs(current:string[],lan:string,enable:boolean){
+  if(!ipv4Network(lan)||typeof enable!=='boolean'||current.includes(lan)===enable)throw new ApiError('invalid','LAN 路由无效或没有变化')
+  const defaults=current.filter(r=>r==='0.0.0.0/0'||r==='::/0')
+  const other=current.filter(r=>!defaults.includes(r)&&r!==lan)
+  if(other.length||!(defaults.length===0||defaults.length===2))throw new ApiError('unsupported','存在其他子网或非标准出口广告，保留原生编辑')
+  return ['set','--advertise-routes='+(enable?lan:''),'--advertise-exit-node='+String(defaults.length===2)]
 }
 export function parseTailnetStatus(raw:unknown){
   const s=obj(raw)
@@ -59,7 +82,47 @@ export function createTailnetApi(client:ApiClient,tx:UciTransaction){
       }
       throw new ApiError('unsupported','Tailscale CLI 不可用或缺少权限')
   }
+  async function preferences(){
+    const args=['debug','prefs'],path=await cliPath(args)
+    // LocalAPI GetPrefs returns sanitized preferences. Project only route fields;
+    // do not store, log or expose raw preference JSON.
+    const r=await client.callWrite<{code?:unknown;stdout?:unknown}>('file','exec',{command:path,params:args},{timeout:12000})
+    if(r.code!==0||typeof r.stdout!=='string'||r.stdout.length>131072)throw new ApiError('unsupported','无法读取本机路由配置')
+    let parsed:unknown
+    try{parsed=JSON.parse(r.stdout)}catch{throw new ApiError('invalid','路由配置格式无效')}
+    return routePrefs(parsed)
+  }
+  async function routeSettings(){
+    const prefs=await preferences()
+    const lan=parseLanSubnet(uciValues(await client.callRead('uci','get',{config:'network',type:'interface'})).lan)
+    const ip=(v:number)=>[24,16,8,0].map(n=>Math.floor(v/2**n)%256).join('.')
+    const subnet=lan?ip(lan.base)+'/'+lan.prefix:''
+    const defaults=prefs.routes.filter(r=>r==='0.0.0.0/0'||r==='::/0')
+    return {...prefs,subnet,advertised:!!subnet&&prefs.routes.includes(subnet),canAdvertise:!!subnet&&prefs.routes.every(r=>r===subnet||defaults.includes(r))&&(defaults.length===0||defaults.length===2)}
+  }
   return {
+    routeSettings,
+    async changeRoutes(before:Awaited<ReturnType<typeof routeSettings>>,kind:'accept'|'advertise',next:boolean){
+      if(typeof next!=='boolean'||!['accept','advertise'].includes(kind))throw new ApiError('invalid','路由操作无效')
+      return tx.guardUpdate(async()=>{
+        const sid=client.currentSession
+        if(!sid||!client.isAuthenticated||client.mode!=='router')throw new ApiError('auth','需要真实路由器登录')
+        const update=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+        if(update.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(update.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在软件包操作或未提交配置')
+        if((await status()).state!=='Running')throw new ApiError('invalid','Tailscale 未运行')
+        const current=await routeSettings()
+        if(JSON.stringify(current)!==JSON.stringify(before))throw new ApiError('invalid','路由配置已变化，请重新读取')
+        const args=kind==='accept'?['set','--accept-routes='+String(next)]:lanRouteArgs(current.routes,current.subnet,next)
+        if(kind==='accept'&&next===current.accept||kind==='advertise'&&!current.canAdvertise)throw new ApiError('invalid','没有变化或子网不支持专用编辑')
+        const path=await cliPath(args)
+        if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
+        const r=await client.callWrite<{code?:unknown}>('file','exec',{command:path,params:args},{timeout:20000})
+        if(r.code!==0||client.currentSession!==sid)throw new ApiError('invalid','路由请求结果不明确，请勿重复执行')
+        const expected=kind==='accept'?current.routes:next?[...current.routes,current.subnet].sort():current.routes.filter(v=>v!==current.subnet)
+        const after=await routeSettings()
+        if(client.currentSession!==sid||after.accept!==(kind==='accept'?next:current.accept)||JSON.stringify(after.routes)!==JSON.stringify(expected))throw new ApiError('invalid','未核对路由配置，请通过备用管理连接检查')
+      })
+    },
     async settings(){
       const s=(await read()).settings
       if(!s||s['.type']!=='settings')throw new ApiError('unsupported','未识别到标准 Tailscale 配置')

@@ -48,9 +48,31 @@ export function editManagedCron(raw:string,action:CronAction,hour:number,minute:
   if(raw.length&&!raw.endsWith('\n'))return raw+'\n'+next+'\n'
   return raw+next+'\n'
 }
+const plainCron=/^(\d{1,2})[ \t]+(\d{1,2})[ \t]+\*[ \t]+\*[ \t]+(\*|[0-6](?:,[0-6]){0,6})([ \t]+\S.*)$/
+export function editableCronSchedule(line:string){
+  if(line.includes('# mywrt-')||line.includes('\r')||line.includes('\0'))return null
+  const m=line.match(plainCron)
+  if(!m||Number(m[1])>59||Number(m[2])>23)return null
+  const days=m[3]==='*'?[...everyDay]:m[3]!.split(',').map(Number)
+  try{cronDays(days)}catch{return null}
+  return {minute:Number(m[1]),hour:Number(m[2]),days}
+}
+export function editExistingSchedule(raw:string,line:number,hour:number,minute:number,days:readonly number[]){
+  if(raw.length>65536||raw.includes('\0')||!Number.isInteger(line)||line<1||!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(minute)||minute<0||minute>59)throw new ApiError('invalid','计划任务参数无效')
+  const lines=raw.split('\n'),old=lines[line-1]
+  if(!old||!editableCronSchedule(old))throw new ApiError('unsupported','仅允许修改已存在的简单每日或每周任务时间')
+  const m=old.match(plainCron)!
+  lines[line-1]=minute+' '+hour+' * * '+cronDays(days)+m[4]
+  return lines.join('\n')
+}
+async function cronRevision(raw:string){
+  if(!globalThis.crypto?.subtle)return ''
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
+}
 export function cronOverview(raw:string){
   if(raw.length>65536)throw new ApiError('invalid','计划任务文件过大')
-  const rows:{line:number;schedule:string;recognized:boolean;managed?:CronAction}[]=[]
+  const rows:{line:number;schedule:string;recognized:boolean;managed?:CronAction;editable:ReturnType<typeof editableCronSchedule>}[]=[]
   for(const [i,line] of raw.split(/\r?\n/).entries()){
     const s=line.trim()
     if(!s||s.startsWith('#'))continue
@@ -58,7 +80,7 @@ export function cronOverview(raw:string){
     // Only display schedule fields. Command text may contain secrets.
     const valid=parts.length>=6&&parts.slice(0,5).every(v=>/^[0-9*?,\/-]{1,32}$/.test(v))
     const managed=(Object.keys(cronCommands) as CronAction[]).find(a=>{return !!parseManagedCron(s,a)})
-    rows.push({line:i+1,schedule:valid?parts.slice(0,5).join(' '):'非标准任务或环境设置',recognized:valid,...(managed?{managed}:{})})
+    rows.push({line:i+1,schedule:valid?parts.slice(0,5).join(' '):'非标准任务或环境设置',recognized:valid,editable:editableCronSchedule(line),...(managed?{managed}:{})})
   }
   return rows
 }
@@ -91,7 +113,25 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
       if(!await client.checkAccess('file','/etc/crontabs/root','read'))throw new ApiError('permission','缺少原生计划任务读取权限')
       const r=await client.callRead<{data?:unknown}>('file','read',{path:'/etc/crontabs/root'})
       if(typeof r.data!=='string')throw new ApiError('invalid','计划任务数据无效')
-      return cronOverview(r.data)
+      const revision=await cronRevision(r.data)
+      return cronOverview(r.data).map(row=>({...row,revision}))
+    },
+    async rescheduleTask(line:number,revision:string,hour:number,minute:number,days:readonly number[]){
+      return tx.guardUpdate(async()=>{
+        const sid=await check(),path='/etc/crontabs/root',command='/etc/init.d/cron'
+        if(!/^[0-9a-f]{64}$/.test(revision)||!await client.checkAccess('file',path,'read')||!await client.checkAccess('file',path,'write')||!await client.checkAccess('ubus','file','write')||!await client.checkAccess('ubus','file','exec')||!(await client.checkAccess('file',command+' reload','exec')||await client.checkAccess('file',command,'exec')))throw new ApiError('permission','需要可信 HTTPS 与原生计划任务权限')
+        const read=async()=>{const r=await client.callRead<{data?:unknown}>('file','read',{path});if(typeof r.data!=='string')throw new ApiError('invalid','计划任务内容无效');return r.data}
+        const before=await read()
+        if(await cronRevision(before)!==revision)throw new ApiError('invalid','计划文件已变化，请重新读取')
+        const next=editExistingSchedule(before,line,hour,minute,days)
+        if(next===before||await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','任务未变化或已被其他会话修改')
+        await client.callWrite('file','write',{path,data:next},{timeout:15000})
+        if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','写入结果不明确，请检查原生页面')
+        const r=await client.callWrite<{code?:unknown}>('file','exec',{command,params:['reload']},{timeout:15000})
+        if(r.code!==0||await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','文件已写入但重载未核对')
+        const updated=await cronRevision(next)
+        return cronOverview(next).map(row=>({...row,revision:updated}))
+      })
     },
     async changeTask(action:CronAction,hour:number,minute:number,remove:boolean,days:readonly number[]=everyDay){
       return tx.guardUpdate(async()=>{
@@ -110,7 +150,8 @@ export function createMaintenanceApi(client:ApiClient,tx:UciTransaction){
         if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','计划文件写入结果不明确，请检查原生页面')
         const r=await client.callWrite<{code?:unknown}>('file','exec',{command,params:['reload']},{timeout:15000})
         if(r.code!==0||await read()!==next)throw new ApiError('invalid','文件已写入但重载未核对，请检查原生页面')
-        return cronOverview(next)
+        const revision=await cronRevision(next)
+        return cronOverview(next).map(row=>({...row,revision}))
       })
     },
     async rebootAllowed(){return client.mode==='router'&&client.isAuthenticated&&await client.checkAccess('ubus','system','reboot')},
