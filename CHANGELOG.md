@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add explicit native firmware validation and flash flow, plus capability-gated factory reset; no force or actual destructive CI actions.
 - Add standard Tailscale daemon settings editor and separately confirmed service restart.
 - Add managed daily accounting maintenance jobs and per-device WAN destination port restrictions.
 - Add standard PPPoE credential configuration and guarded same-subnet LAN management address editing.

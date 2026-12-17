@@ -91,3 +91,5 @@ Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以
 - 计划任务专用新增每日 vnStat/nlbwmon 重载任务（保留其他 crontab 字节、校验原生读取与重载）；不提供任意命令。通信规则新增指定设备 LAN→WAN TCP/UDP 目的端口拒绝及 MyWrt 规则移除，原生 UCI 事务，实际代理/防火墙效果待实机。
 
 - Tailscale 标准本机设置支持 UDP 端口、nftables/iptables、日志开关编辑及独立服务重启。依据 OpenWrt init 实现，保存配置不等于生效，须用户从备用管理连接明确触发服务重启；不改变账号认证、路由广告及出口节点。
+
+- 固件维护新增受信任 HTTPS、128 MiB 上限、发布方 SHA256 输入、原生 CGI 上传、服务器独立摘要与 system.validate_firmware_image/sysupgrade --test 双重核验；明确 FLASH 后再次验证、禁止 --force。恢复出厂仅原生检测 rootfs_data/overlay 且具备 ACL 后开放，输入 RESET 确认。均不可自动回滚，不在实际路由器执行验收，必须专项验证。

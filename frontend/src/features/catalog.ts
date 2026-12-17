@@ -196,9 +196,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['disk', '存储与挂载', '查看分区使用情况', 'disk', 'available'],
     ['logs', '系统日志', '最近 200 条系统日志（按需读取）', 'logs', 'available'],
     ['backup', '备份与恢复', '原生备份下载及受限专用配置恢复', 'files', 'available'],
-    ['firmware', '固件升级', '检查并刷写 OpenWrt 固件（独立于 MyWrt 升级）', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['firmware', '固件升级', '本地摘要及原生固件验证、显式刷写', 'configuration', 'available'],
     ['restart', '重启路由器', '显式确认后发送原生重启请求', 'configuration', 'available'],
-    ['reset', '恢复出厂设置', '高风险操作，需经专门确认流程', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
+    ['reset', '恢复出厂设置', '原生支持检测及明确确认', 'configuration', 'available'],
   ]),
   buildGroup(4, 'MyWrt', 0, 2, [
     ['update', 'MyWrt 在线升级', '版本信息、更新渠道与签名校验方案', 'update', 'available'],

@@ -16,6 +16,7 @@ import FwxControlView from './FwxControlView.vue'
 import FwxRulesView from './FwxRulesView.vue'
 import RoutingConfigView from './RoutingConfigView.vue'
 import MaintenanceView from './MaintenanceView.vue'
+import FirmwareView from './FirmwareView.vue'
 import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
@@ -290,6 +291,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
         <HostAccountingView v-else-if="activeFeature.id === 'ranking' || activeFeature.id === 'peruser'" :key="activeFeature.id" :mode="activeFeature.id" />
         <RouterFilesView v-else-if="activeFeature.id === 'harbor' || activeFeature.id === 'backup'" :key="activeFeature.id" :mode="activeFeature.id" />
         <NetworkProbeView v-else-if="activeFeature.id === 'check' || activeFeature.id === 'ping' || activeFeature.id === 'trace' || activeFeature.id === 'lookup'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <FirmwareView v-else-if="activeFeature.id === 'firmware' || activeFeature.id === 'reset'" :key="activeFeature.id" :mode="activeFeature.id" />
         <MaintenanceView v-else-if="activeFeature.id === 'speed' || activeFeature.id === 'tasks' || activeFeature.id === 'restart'" :key="activeFeature.id" :mode="activeFeature.id" />
         <LocalSettingsView v-else-if="activeFeature.id === 'time' || activeFeature.id === 'services'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />

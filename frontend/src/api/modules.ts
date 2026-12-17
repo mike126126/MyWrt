@@ -17,6 +17,7 @@ import {createRoutingApi} from './routing-config'
 import {createMaintenanceApi} from './maintenance'
 import {createTailnetApi} from './tailnet'
 import {createRestoreApi} from './restore'
+import {createFirmwareApi} from './firmware'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -538,6 +539,7 @@ export function createApiModules(client: ApiClient) {
     pluginConfig: createPluginConfigApi(client,transaction),
     tailnet: createTailnetApi(client,transaction),
     restore: createRestoreApi(client,transaction),
+    firmware: createFirmwareApi(client,transaction),
     packages,
     diagnostics,
     probes: createProbeApi(client),
