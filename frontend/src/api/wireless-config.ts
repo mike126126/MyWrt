@@ -32,6 +32,17 @@ export function projectMacAccess(s:UciSection){
   if(!macs||macs.length>128||macs.some(m=>typeof m!=='string'||!validFwxMac(m.toUpperCase()))||new Set(macs.map(m=>String(m).toUpperCase())).size!==macs.length)return {mode:'unknown',macs:[] as string[]}
   return {mode,macs:macs.map(m=>String(m).toUpperCase())}
 }
+export function supportedChannels(raw:unknown,band:string){
+  const rows=(raw as {results?:unknown}|null)?.results
+  if(!Array.isArray(rows)||rows.length>256)return []
+  const result=new Set<string>()
+  for(const r of rows){
+    if(!r||typeof r.channel!=='number'||!Number.isInteger(r.channel)||r.channel<1||r.channel>233||typeof r.mhz!=='number'||r.restricted!==false)continue
+    // Only 2.4 GHz 20 MHz channels; wider/DFS/6 GHz settings need full native regulatory handling.
+    if(band==='2g'&&r.channel<=13&&r.mhz===2407+5*r.channel)result.add(String(r.channel))
+  }
+  return [...result].sort((a,b)=>Number(a)-Number(b))
+}
 export function createWirelessApi(client:ApiClient,tx:UciTransaction){
   const read=async()=>uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-iface'}))
   return {
@@ -69,13 +80,21 @@ export function createWirelessApi(client:ApiClient,tx:UciTransaction){
       const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}))
       return {rows:Object.entries(rows).filter(([k,s])=>nameOk(k)&&s['.type']==='wifi-device').map(([section,s])=>({section,band:str(s.band),channel:str(s.channel),htmode:str(s.htmode),country:str(s.country),disabled:bool(s.disabled)})),canWrite:await configPermissions(client,'wireless',['set'])}
     },
-    async setRadio(section:string,disabled:boolean,autoChannel:boolean){
+    async channels(section:string){
+      if(!nameOk(section))throw new ApiError('invalid','无效射频')
+      const s=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'}))[section]
+      if(!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||s.band!=='2g'||!['HT20','HE20','EHT20','NOHT'].includes(str(s.htmode))||!/^[A-Z]{2}$/.test(str(s.country))||s.country==='00')return []
+      if(!await client.checkAccess('ubus','iwinfo','freqlist'))return []
+      return supportedChannels(await client.callRead('iwinfo','freqlist',{device:section}),str(s.band))
+    },
+    async setRadio(section:string,disabled:boolean,autoChannel:boolean,fixedChannel=''){
       return tx.run(async()=>{
         if(!nameOk(section)||typeof disabled!=='boolean'||typeof autoChannel!=='boolean')throw new ApiError('invalid','无效射频设置')
         const rows=uciValues(await client.callRead('uci','get',{config:'wireless',type:'wifi-device'})),s=rows[section]
         if(!s||s['.type']!=='wifi-device'||s.type!=='mac80211'||(s.disabled!==undefined&&bool(s.disabled)===null))throw new ApiError('unsupported','仅支持现有标准 mac80211 射频')
         const values:Record<string,string>={}
         if(disabled!==(s.disabled==='1'))values.disabled=disabled?'1':'0'
+        if(fixedChannel){if(autoChannel||!(await this.channels(section)).includes(fixedChannel))throw new ApiError('unsupported','信道不在当前射频支持范围');if(s.channel!==fixedChannel)values.channel=fixedChannel}
         if(autoChannel&&s.channel!=='auto')values.channel='auto'
         if(!Object.keys(values).length)throw new ApiError('invalid','没有配置变化')
         return {config:'wireless',verifyType:'wifi-device',method:'set',args:{section,values},label:'无线射频 '+section,

@@ -13,10 +13,11 @@ const ports=ref<Awaited<ReturnType<typeof api.configuration.ports>>|null>(null)
 const poolStart=ref(''),poolLimit=ref(''),protocol=ref<'tcp'|'udp'>('tcp'),external=ref(''),internal=ref(''),target=ref(''),exposure=ref(false)
 const pending=ref(api.transaction.currentPending())
 const busy=ref(false),error=ref(''),message=ref(''),input=ref(''),mac=ref(''),start=ref(''),stop=ref('')
+const days=ref([0,1,2,3,4,5,6]),week=['日','一','二','三','四','五','六']
 const now=ref(Date.now())
 const isRule=computed(()=>props.mode==='black'||props.mode==='mac')
 const selectedRules=computed(()=>rules.value?.rules.filter(r=>r.scheduled===(props.mode==='mac')&&(!props.deviceMac||r.mac===props.deviceMac))??[])
-const candidates=computed(()=>rules.value?.candidates.filter(c=>(!props.deviceMac||c.mac===props.deviceMac)&&!selectedRules.value.some(r=>r.mac===c.mac))??[])
+const candidates=computed(()=>rules.value?.candidates.filter(c=>(!props.deviceMac||c.mac===props.deviceMac)&&(props.mode==='mac'||!selectedRules.value.some(r=>r.mac===c.mac)))??[])
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 let timer:ReturnType<typeof setInterval>|undefined
 let active=true
@@ -39,8 +40,8 @@ async function execute(fn:()=>Promise<unknown>,status:string){
   catch(e){if(active)error.value=(e instanceof ApiError?e.message:describeError(e))+'。结果不明确时不要重复写入。'}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
 }
-function addRule(){void execute(()=>api.configuration.restrict(mac.value,props.mode==='mac'?start.value:'',props.mode==='mac'?stop.value:''),'临时规则已应用，核对后确认。')}
-function removeRule(r:NonNullable<typeof rules.value>['rules'][number]){void execute(()=>api.configuration.restrict(r.mac,r.start,r.stop,true),'临时移除已应用，核对后确认。')}
+function addRule(){void execute(()=>api.configuration.restrict(mac.value,props.mode==='mac'?start.value:'',props.mode==='mac'?stop.value:'',false,days.value),'临时规则已应用，核对后确认。')}
+function removeRule(r:NonNullable<typeof rules.value>['rules'][number]){void execute(()=>api.configuration.restrict(r.mac,r.start,r.stop,true,r.days,r.section),'临时移除已应用，核对后确认。')}
 function save(){void execute(()=>api.configuration.setSetting(props.mode as 'wan'|'dhcp'|'hostname',input.value.trim()),'临时配置已应用，核对后确认。')}
 function savePool(){void execute(()=>api.configuration.setPool(String(poolStart.value).trim(),String(poolLimit.value).trim()),'临时地址池已应用，核对后确认。')}
 function saveForward(){if(exposure.value)void execute(()=>api.configuration.setForward(protocol.value,Number(external.value),target.value,Number(internal.value)),'临时转发已应用；请核对目标服务和访问范围。')}
@@ -66,9 +67,9 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
       <button class="link" :disabled="busy" @click="refresh">{{ busy?'处理中…':'重新读取' }}</button>
       <template v-if="isRule&&rules">
         <p class="sub">仅限制标准 LAN → WAN 转发的新连接，不阻断路由器管理、局域网或已有连接。代理、VPN、其他区域、提前放行规则或 MAC 随机化可能绕过，不能保证全面禁网。</p>
-        <p v-if="mode==='mac'" class="sub">时段为 UTC，每天重复，仅支持同一天内起止时间。</p>
+        <p v-if="mode==='mac'" class="sub">时段为 UTC，可选择星期，每台设备最多 14 个同日时间段。不同时间段独立生效，仍须验证实际网络效果。</p>
         <div v-for="r in selectedRules" :key="r.section" class="entry">
-          <div>{{ r.mac }} <small v-if="r.scheduled">{{ r.start }}–{{ r.stop }} UTC</small></div>
+          <div>{{ r.mac }} <small v-if="r.scheduled">{{ r.start }}–{{ r.stop }} UTC · {{ r.days.map(d=>'周'+week[d]).join('、') }}</small></div>
           <small>MyWrt 配置规则存在，实际生效仍需验证</small>
           <button class="pill" :disabled="busy||!rules.canWrite||!rules.supported" @click="removeRule(r)">临时移除</button>
         </div>
@@ -78,10 +79,11 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);rules.value=null
             <option v-for="d in candidates" :key="d.mac" :value="d.mac">{{ d.name||d.mac }} · {{ d.ip }}</option>
           </select>
           <template v-if="mode==='mac'">
+            <div class="row" style="flex-wrap:wrap"><label v-for="(day,i) in week" :key="i"><input v-model="days" type="checkbox" :value="i" :disabled="busy">周{{ day }}</label></div>
             <label>开始（UTC）<input v-model="start" type="time"></label>
             <label>结束（UTC）<input v-model="stop" type="time"></label>
           </template>
-          <button class="primary" :disabled="busy||!mac||(mode==='mac'&&(!start||!stop||start>=stop))" @click="addRule">临时应用 WAN 转发限制</button>
+          <button class="primary" :disabled="busy||!mac||(mode==='mac'&&(!days.length||!start||!stop||start>=stop))" @click="addRule">临时应用 WAN 转发限制</button>
         </template>
         <p v-else class="sub">非标准防火墙区域或账号无写权限，仅可查看。</p>
       </template>

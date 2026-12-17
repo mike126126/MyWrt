@@ -13,9 +13,19 @@ export function ipv4Dns(v:string):boolean{
 }
 export function validDuration(v:string):boolean{return /^[1-9][0-9]{0,3}[mhd]$/.test(v) && Number(v.slice(0,-1))*({m:1,h:60,d:1440}[v.slice(-1)]??0)<=43200 && Number(v.slice(0,-1))*({m:1,h:60,d:1440}[v.slice(-1)]??0)>=2}
 const validTime=(v:string)=>/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v)
-function managedRule(mac:string,start='',stop=''):Record<string,string>{
+export const FIREWALL_DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as const
+const allDays=[0,1,2,3,4,5,6] as const
+export function restrictionDays(days:readonly number[]){
+  if(!Array.isArray(days)||!days.length||days.length>7||new Set(days).size!==days.length||days.some(v=>!Number.isInteger(v)||v<0||v>6))throw new ApiError('invalid','请选择有效且不重复的星期')
+  return [...days].sort((a,b)=>a-b)
+}
+function ruleSection(mac:string,start:string,stop:string,days:readonly number[],multi:boolean){
+  const id=mac.replaceAll(':','').toLowerCase()
+  return start?(multi?'mywrt_schedule_'+id+'_'+start.replace(':','')+'_'+stop.replace(':','')+'_'+days.join(''):'mywrt_schedule_'+id):'mywrt_block_'+id
+}
+function managedRule(mac:string,start='',stop='',days:readonly number[]=allDays):Record<string,string>{
   const values:Record<string,string>={name:'MyWrt '+(start?'scheduled restriction ':'WAN pause ')+mac,src:'lan',dest:'wan',src_mac:mac,proto:'all',target:'REJECT'}
-  if(start){values.start_time=start+':00';values.stop_time=stop+':00';values.utc_time='1'}
+  if(start){values.start_time=start+':00';values.stop_time=stop+':00';values.utc_time='1';if(days.length!==7)values.weekdays=days.map(d=>FIREWALL_DAYS[d]).join(' ')}
   return values
 }
 function parseRule(section:string,s:UciSection){
@@ -23,11 +33,14 @@ function parseRule(section:string,s:UciSection){
   const scheduled=section.startsWith('mywrt_schedule_')
   const start=typeof s.start_time==='string'?s.start_time.slice(0,5):''
   const stop=typeof s.stop_time==='string'?s.stop_time.slice(0,5):''
+  let days:number[]
+  try{days=s.weekdays===undefined?[...allDays]:restrictionDays(typeof s.weekdays==='string'?s.weekdays.split(' ').map(v=>FIREWALL_DAYS.findIndex(d=>d===v)):[])}catch{return null}
+  const multi=scheduled&&section!==ruleSection(mac,start,stop,days,false)
   const valid= /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) && s['.type']==='rule' &&
-    section===(scheduled?'mywrt_schedule_':'mywrt_block_')+mac.replaceAll(':','').toLowerCase() &&
+    section===ruleSection(mac,start,stop,days,multi) &&
     (!scheduled || (validTime(start)&&validTime(stop)&&start<stop)) &&
-    sameFields(fields(s),managedRule(mac,scheduled?start:'',scheduled?stop:''))
-  return valid?{section,mac,start,stop,scheduled}:null
+    sameFields(fields(s),managedRule(mac,scheduled?start:'',scheduled?stop:'',days))
+  return valid?{section,mac,start,stop,scheduled,days,multi}:null
 }
 function standardZones(sections:Record<string,UciSection>):boolean{
   const zones=Object.values(sections).filter(s=>s['.type']==='zone')
@@ -126,20 +139,23 @@ export function createNetworkConfigApi(client:ApiClient,tx:UciTransaction){
     const rules=Object.entries(sections).map(([k,s])=>parseRule(k,s)).filter(r=>r!==null)
     return {supported:standardZones(sections),rules,candidates:parseLeaseCandidates(leases),canWrite:await configPermissions(client,'firewall',['add','delete'])}
   }
-  async function restrict(macInput:string,start='',stop='',remove=false){
+  async function restrict(macInput:string,start='',stop='',remove=false,weekdays:readonly number[]=allDays,existingSection?:string){
     return tx.run(async()=>{
       const mac=macInput.toUpperCase()
       const scheduled=Boolean(start||stop)
       if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || (scheduled&&(!validTime(start)||!validTime(stop)||start>=stop)))throw new ApiError('invalid','MAC 或 UTC 时间范围无效')
-      const section=(scheduled?'mywrt_schedule_':'mywrt_block_')+mac.replaceAll(':','').toLowerCase()
+      const days=scheduled?restrictionDays(weekdays):[...allDays]
+      const section=existingSection??ruleSection(mac,start,stop,days,scheduled)
+      if(section!==ruleSection(mac,start,stop,days,true)&&section!==ruleSection(mac,start,stop,days,false))throw new ApiError('invalid','规则标识不匹配')
       const sections=await read('firewall')
       if(!standardZones(sections))throw new ApiError('unsupported','未检测到标准 LAN/WAN 防火墙区域')
-      const values=managedRule(mac,start,stop)
+      const values=managedRule(mac,start,stop,days)
       if(remove){
         const existing=sections[section]
         if(!existing||!parseRule(section,existing)||!sameFields(fields(existing),values))throw new ApiError('invalid','不移除其他规则')
       }else{
         if(Object.hasOwn(sections,section))throw new ApiError('invalid','规则已存在')
+        if(scheduled){const existing=Object.entries(sections).map(([k,s])=>parseRule(k,s)).filter(r=>r?.scheduled&&r.mac===mac);if(existing.length>=14)throw new ApiError('invalid','每台设备最多 14 个时段');if(existing.some(r=>r&&r.start===start&&r.stop===stop&&JSON.stringify(r.days)===JSON.stringify(days)))throw new ApiError('invalid','已有相同时间段')}
         const leases=parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))
         if(!leases.some(l=>l.mac===mac))throw new ApiError('invalid','当前有效租约不存在')
       }

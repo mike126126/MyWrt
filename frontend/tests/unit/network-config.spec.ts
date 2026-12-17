@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest'
-import {parseLanSubnet,validPool,portConflict,createNetworkConfigApi} from '@/api/network-config'
+import {parseLanSubnet,validPool,portConflict,createNetworkConfigApi,restrictionDays} from '@/api/network-config'
 import {createUciTransaction,exactDeltas} from '@/api/uci-transaction'
 import {ApiClient} from '@/api/client'
 import type {Transport} from '@/api/transport'
@@ -52,4 +52,9 @@ describe('LAN pool and port-forward safety',()=>{
     expect(call.mock.calls.filter(c=>c[2]==='confirm')).toHaveLength(1)
     expect(exactDeltas({changes:{system:[['set','system','hostname','new']]}},'system',[['set','system','hostname','new']])).toBe(true)
   })
+})
+
+it('validates weekday restrictions without implicit empty or duplicate schedules',()=>{
+  expect(restrictionDays([5,1,3])).toEqual([1,3,5])
+  for(const v of [[],[1,1],[7],[-1],[1.5]])expect(()=>restrictionDays(v)).toThrow()
 })

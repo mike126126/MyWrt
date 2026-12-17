@@ -9,6 +9,7 @@ const auth=useAuthStore()
 const state=ref<Awaited<ReturnType<typeof api.wireless.read>>|null>(null)
 const selected=ref<WirelessRow|null>(null),ssid=ref(''),hidden=ref(false),isolate=ref(false),ack=ref(false),key=ref('')
 const radios=ref<Awaited<ReturnType<typeof api.wireless.radios>>|null>(null),radio=ref(''),radioDisabled=ref(false),auto=ref(false)
+const channels=ref<string[]>([]),fixedChannel=ref(''),channelError=ref('')
 const guest=ref<Awaited<ReturnType<typeof api.wireless.guestOptions>>|null>(null),guestDevice=ref(''),guestSsid=ref(''),guestKey=ref(''),creating=ref(false)
 const busy=ref(false),error=ref(''),message=ref('')
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
@@ -16,7 +17,7 @@ const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-no
 const rows=computed(()=>state.value?.rows.filter(r=>!props.guestOnly||r.guest)??[])
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){state.value=null;selected.value=null;ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value=''}
+function clear(){state.value=null;selected.value=null;ssid.value='';ack.value=false;key.value='';radios.value=null;guest.value=null;guestKey.value='';creating.value=false;radio.value='';channels.value=[];fixedChannel.value='';channelError.value=''}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -35,6 +36,10 @@ async function perform(fn:()=>Promise<unknown>,msg:string){
   try{await fn();if(active){message.value=msg;selected.value=null;creating.value=false;radio.value='';ack.value=false}}
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
+}
+async function chooseRadio(section:string,disabled:boolean){
+  radio.value=section;radioDisabled.value=disabled;auto.value=false;ack.value=false;channels.value=[];fixedChannel.value='';channelError.value='';busy.value=true
+  try{const rows=await api.wireless.channels(section);if(active&&auth.canManage&&radio.value===section)channels.value=rows}catch(e){if(active)channelError.value=describeError(e)}finally{if(active)busy.value=false}
 }
 function save(){
   const r=selected.value
@@ -74,13 +79,14 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <h3>射频配置</h3>
         <div v-for="r in radios.rows" :key="r.section" class="entry">
           <b>{{ r.section }} · {{ r.band||'未知频段' }}</b><div>信道 {{ r.channel||'未知' }} · {{ r.htmode||'未知' }} · {{ r.country||'未设置国家码' }}</div>
-          <button v-if="radios.canWrite" class="pill" :disabled="busy" @click="radio=r.section;radioDisabled=r.disabled===true;auto=false;ack=false">配置射频</button>
+          <button v-if="radios.canWrite" class="pill" :disabled="busy" @click="chooseRadio(r.section,r.disabled===true)">配置射频</button>
         </div>
         <div v-if="radio" class="entry">
           <label class="row"><input v-model="radioDisabled" type="checkbox">禁用射频</label>
-          <label class="row"><input v-model="auto" type="checkbox">使用自动信道</label>
+          <label class="row"><input v-model="auto" type="checkbox" @change="fixedChannel=''">使用自动信道</label>
+          <p v-if="channelError" class="sub">{{ channelError }}</p><label v-if="channels.length&&!auto">固定信道（实际硬件支持的 2.4 GHz 20 MHz）<select v-model="fixedChannel"><option value="">保持现状</option><option v-for="c in channels" :key="c">{{ c }}</option></select></label>
           <label class="row"><input v-model="ack" type="checkbox">已准备备用管理连接</label>
-          <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto),'临时应用射频配置')">临时应用</button>
+          <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.wireless.setRadio(radio,radioDisabled,auto,fixedChannel),'临时应用射频配置')">临时应用</button>
         </div>
       </template>
       <template v-if="guestOnly&&guest">
