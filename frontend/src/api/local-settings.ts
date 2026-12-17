@@ -79,9 +79,19 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
     const all=await read('system'),s=all.ntp
     const now=await client.callRead<{result?:unknown}>('luci','getUnixtime')
     const servers=Array.isArray(s?.server)?s.server.filter((v):v is string=>typeof v==='string'):[]
-    return {supported:s?.['.type']==='timeserver',enabled:s?.['.type']==='timeserver'?s.enabled!=='0':null,servers,
+    return {supported:s?.['.type']==='timeserver',enabled:s?.['.type']==='timeserver'?s.enabled!=='0':null,explicitEnabled:s?.enabled==='0'?false:s?.enabled==='1'?true:null,servers,
       timestamp:typeof now.result==='number'&&Number.isSafeInteger(now.result)&&now.result>0?now.result:null,
       canWrite:await configPermissions(client,'system',['set'])}
+  }
+  async function setNtpEnabled(before:boolean,next:boolean){
+    return tx.run(async()=>{
+      if(typeof before!=='boolean'||typeof next!=='boolean'||before===next)throw new ApiError('invalid','无效 NTP 开关')
+      const s=(await read('system')).ntp
+      if(s?.['.type']!=='timeserver'||!['0','1'].includes(String(s.enabled))||typeof s.enabled!=='string'||(s.enabled==='1')!==before)throw new ApiError('unsupported','NTP 开关非标准或已改变')
+      const value=next?'1':'0'
+      return {config:'system',method:'set',args:{section:'ntp',values:{enabled:value}},label:'NTP 客户端开关',
+        matches:raw=>exactDeltas(raw,'system',[['set','ntp','enabled',value]]),verify:rows=>rows.ntp?.['.type']==='timeserver'&&rows.ntp.enabled===value}
+    })
   }
   async function setNtp(value:string){
     return tx.run(async()=>{
@@ -180,5 +190,5 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
       return running
     })
   }
-  return {domains,addDomain,removeDomain,ntp,setNtp,timezone,setTimezone,services,setAccountingStartup,setAccountingRunning}
+  return {domains,addDomain,removeDomain,ntp,setNtp,setNtpEnabled,timezone,setTimezone,services,setAccountingStartup,setAccountingRunning}
 }

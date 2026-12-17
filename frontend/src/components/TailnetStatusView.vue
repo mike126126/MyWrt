@@ -6,6 +6,9 @@ import {ApiError,describeError} from '@/api/errors'
 import {formatBytes} from '@/utils/format'
 const auth=useAuthStore()
 const status=ref<Awaited<ReturnType<typeof api.tailnet.status>>|null>(null)
+const exitTarget=ref(''),exitAck=ref(false)
+const currentExit=computed(()=>status.value?.nodes.find(n=>n.exitNode===true)?.exitIp??'')
+const exitSupported=computed(()=>!!status.value&&status.value.state==='Running'&&!status.value.truncated&&status.value.exitSelected===!!currentExit.value&&status.value.nodes.filter(n=>n.exitNode===true).length<=1)
 const busy=ref(false),error=ref(''),message=ref(''),configError=ref('')
 const settings=ref<Awaited<ReturnType<typeof api.tailnet.settings>>|null>(null),port=ref(''),mode=ref(''),stdout=ref(false),stderr=ref(false),ack=ref(false)
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now()),seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
@@ -15,7 +18,7 @@ let ctrl:AbortController|null=null
 async function load(){
   if(!auth.canManage||auth.isMockMode||busy.value)return
   ctrl?.abort();const c=new AbortController();ctrl=c;busy.value=true;error.value='';status.value=null
-  try{const [r,s]=await Promise.allSettled([api.tailnet.status(c.signal),api.tailnet.settings()]);if(!c.signal.aborted&&auth.canManage){if(r.status==='fulfilled')status.value=r.value;else error.value=describeError(r.reason);if(s.status==='fulfilled'){settings.value=s.value;port.value=s.value.port;mode.value=s.value.mode;stdout.value=s.value.stdout;stderr.value=s.value.stderr;configError.value=''}else configError.value=describeError(s.reason)}}
+  try{const [r,s]=await Promise.allSettled([api.tailnet.status(c.signal),api.tailnet.settings()]);if(!c.signal.aborted&&auth.canManage){if(r.status==='fulfilled'){status.value=r.value;exitTarget.value=r.value.nodes.find(n=>n.exitNode===true)?.exitIp??'';exitAck.value=false}else error.value=describeError(r.reason);if(s.status==='fulfilled'){settings.value=s.value;port.value=s.value.port;mode.value=s.value.mode;stdout.value=s.value.stdout;stderr.value=s.value.stderr;configError.value=''}else configError.value=describeError(s.reason)}}
   catch(e){if(!c.signal.aborted)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(!c.signal.aborted)busy.value=false}
 }
@@ -32,7 +35,7 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();st
 <template>
   <div class="entry">
     <h3>Tailscale 网络状态</h3>
-    <p class="sub">从本机 tailscale status --json 读取实际运行状态及已知节点；不读取认证 URL、密钥、用户资料，不修改 Tailnet 配置。</p>
+    <p class="sub">从本机 tailscale status --json 读取实际运行状态及已知节点；不读取认证 URL、密钥、用户资料，仅通过明确确认修改本机出口节点；不修改远程节点或账号。</p>
     <button class="link" :disabled="busy" @click="load">{{ busy?'读取中…':'刷新 Tailnet' }}</button>
     <p v-if="error" class="banner">{{ error }}</p>
     <p v-if="configError" class="banner">{{ configError }}</p><p v-if="message" class="banner">{{ message }}</p>
@@ -56,10 +59,17 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();st
       <b>{{ status.state }}</b>
       <div>{{ status.ips.join(', ')||'暂无分配地址' }}</div>
       <p class="sub">版本 {{ status.version||'未知' }} · MagicDNS {{ status.magicDns===null?'未知':status.magicDns?'已启用':'关闭' }} · 健康告警 {{ status.healthCount??'未知' }}</p>
+      <div v-if="exitSupported&&!pending" class="entry">
+        <h3>本机出口节点</h3>
+        <p class="sub">切换会影响路由器自身出站流量，可能中断管理连接；不自动修改 LAN 访问、子网路由或其他终端代理配置。原生 CLI 操作不能使用 UCI 自动回滚。</p>
+        <select v-model="exitTarget" :disabled="busy" aria-label="出口节点"><option value="">不使用出口节点</option><option v-for="n in status.nodes.filter(n=>n.exitIp&&(n.exitNode||(n.online&&n.exitOption)))" :key="n.exitIp" :value="n.exitIp">{{ n.name||n.exitIp }} · {{ n.exitIp }}</option></select>
+        <label class="row"><input v-model="exitAck" type="checkbox">已准备独立管理连接，确认改变出口</label>
+        <button class="primary" :disabled="busy||!exitAck||exitTarget===currentExit" @click="perform(()=>api.tailnet.setExitNode(exitTarget,currentExit),'已回读出口节点，请验证实际流量')">应用出口节点</button>
+      </div>
       <div v-for="(n,i) in status.nodes" :key="i" class="line">
         <b>{{ n.name||'未知节点' }}</b> <small>{{ n.os }} · {{ n.online===null?'未知':n.online?'在线':'离线' }}</small>
         <div>{{ n.ips.join(', ') }}</div>
-        <small>接收 {{ n.rx===null?'未知':formatBytes(n.rx) }} · 发送 {{ n.tx===null?'未知':formatBytes(n.tx) }}{{ n.exitNode?' · 当前出口节点':'' }}</small>
+        <small>接收 {{ n.rx===null?'未知':formatBytes(n.rx) }} · 发送 {{ n.tx===null?'未知':formatBytes(n.tx) }}{{ n.exitNode?' · 当前出口节点':n.exitOption?' · 可用出口候选':'' }}</small>
       </div>
       <p class="sub">共 {{ status.total }} 个已知节点，最多显示 256 个。在线状态不代表每个服务均可达。</p>
     </template>

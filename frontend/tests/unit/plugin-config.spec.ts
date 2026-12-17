@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {parseNikki,parseOaf,editableNikkiRule,parseTailscale} from '@/api/plugin-config'
+import {parseNikki,parseOaf,editableNikkiRule,parseTailscale,nikkiSwitches} from '@/api/plugin-config'
 describe('Plugin config schema projections',()=>{
   it('reports configured Nikki policy without exposing secrets or inferring defaults',()=>{
     const r=parseNikki({values:{config:{'.type':'config',enabled:'1',secret:'never-return'},proxy:{'.type':'proxy',tcp_mode:'tproxy',ipv4_dns_hijack:'1'},r1:{'.type':'lan_access_control',enabled:'1',dns:'0',proxy:'1',mac:['02:00:00:00:00:01'],password:'never-return'}}})
@@ -35,4 +35,9 @@ it('recognizes only exact MyWrt Nikki ownership',()=>{
   const base={'.type':'lan_access_control',enabled:'1',mac:['02:00:00:00:00:01'],dns:'0',proxy:'1'}
   const r=parseNikki({values:{config:{'.type':'config'},proxy:{'.type':'proxy'},mywrt_nikki_020000000001:base,other:base}})
   expect(r.rules.map(v=>v.managed)).toEqual([true,false])
+})
+
+it('only permits explicit standard Nikki global switches',()=>{
+  expect(nikkiSwitches({'.type':'proxy',router_proxy:'1',lan_proxy:'0',ipv6_proxy:'auto',enabled:'1',secret:'x'})).toEqual([{key:'router_proxy',enabled:true},{key:'lan_proxy',enabled:false}])
+  expect(nikkiSwitches({'.type':'other',router_proxy:'1'})).toEqual([])
 })

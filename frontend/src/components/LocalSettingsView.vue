@@ -8,7 +8,7 @@ const auth=useAuthStore()
 const dns=ref<Awaited<ReturnType<typeof api.localSettings.domains>>|null>(null)
 const ntp=ref<Awaited<ReturnType<typeof api.localSettings.ntp>>|null>(null)
 const timezone=ref<Awaited<ReturnType<typeof api.localSettings.timezone>>|null>(null)
-const zone=ref(''),zoneError=ref('')
+const zone=ref(''),zoneError=ref(''),ntpAck=ref(false)
 const services=ref<Awaited<ReturnType<typeof api.localSettings.services>>>([])
 const name=ref(''),ip=ref(''),servers=ref(''),search=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
@@ -89,9 +89,10 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;n
         <template v-if="ntp">
           <div class="row between line"><small>路由器时间（转换为浏览器时区）</small><span>{{ ntp.timestamp?new Date(ntp.timestamp*1000).toLocaleString():'未知' }}</span></div>
           <div class="row between line"><small>NTP 客户端配置</small><span>{{ ntp.enabled===null?'未知':ntp.enabled?'启用':'关闭' }}</span></div>
-          <p class="sub">只更换现有 NTP 的服务器列表，不修改系统时间、时区或 NTP 服务开关。</p>
+          <p class="sub">可更换服务器及标准 NTP 客户端开关，不直接修改系统时钟。关闭同步可能影响证书验证和计划任务。</p>
           <label>服务器（每行一个）<textarea v-model="servers" rows="5" :disabled="busy||!ntp.supported||!ntp.canWrite" /></label>
           <button class="primary" :disabled="busy||!ntp.supported||!ntp.canWrite||!servers.trim()" @click="perform(()=>api.localSettings.setNtp(servers),'临时应用，核对后确认')">临时保存 NTP</button>
+          <template v-if="ntp.explicitEnabled!==null"><label class="row"><input v-model="ntpAck" type="checkbox">确认修改时间同步状态</label><button class="pill" :disabled="busy||!ntpAck||!ntp.canWrite" @click="perform(()=>api.localSettings.setNtpEnabled(ntp!.explicitEnabled!,!ntp!.explicitEnabled),'临时应用 NTP 开关，请核对后确认');ntpAck=false">{{ ntp.explicitEnabled?'关闭':'启用' }} NTP 客户端</button></template>
         </template>
         <p v-if="zoneError" class="banner">{{ zoneError }}</p>
         <div v-if="timezone" class="entry">

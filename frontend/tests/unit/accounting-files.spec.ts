@@ -1,6 +1,6 @@
 import { describe,expect,it } from 'vitest'
 import { parseHistory,parseHostAccounting } from '@/api/accounting'
-import { safeFilePath,safeFileName,parseFileEntries } from '@/api/router-files'
+import { safeFilePath,safeFileName,parseFileEntries,filePage } from '@/api/router-files'
 import { exactDeltas } from '@/api/uci-transaction'
 import { ipv4Dns,validDuration } from '@/api/network-config'
 describe('Real accounting adapters and restricted file boundaries',()=>{
@@ -34,4 +34,11 @@ describe('Real accounting adapters and restricted file boundaries',()=>{
     expect(ipv4Dns('1.1.1.1')).toBe(true);expect(ipv4Dns('999.1.1.1')).toBe(false)
     expect(validDuration('12h')).toBe(true);expect(validDuration('99d')).toBe(false)
   })
+})
+
+it('pages all matching Harbor files without silently dropping entries after 500',()=>{
+  const rows=Array.from({length:600},(_,i)=>({name:'file-'+String(i).padStart(3,'0'),type:'file',size:i}))
+  expect(filePage(rows,'',12)).toMatchObject({count:600,pages:12,page:12})
+  expect(filePage(rows,'file-599',1).rows[0]?.name).toBe('file-599')
+  expect(filePage(rows,'',1,'size').rows[0]?.size).toBe(599)
 })

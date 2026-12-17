@@ -4,7 +4,7 @@ import {useAuthStore} from '@/stores/auth'
 import { api } from '@/api'
 import type { DiscoveredApplication } from '@/types/models'
 import { ApiError,describeError } from '@/api/errors'
-import type {PluginSummary,PluginAccessRow} from '@/api/plugin-config'
+import type {PluginSummary,PluginAccessRow,NikkiSwitch} from '@/api/plugin-config'
 import { safeNativePluginPath } from '@/features/native-compat'
 import TailnetStatusView from './TailnetStatusView.vue'
 const props=defineProps<{app:DiscoveredApplication}>()
@@ -12,6 +12,7 @@ const rows=ref<Awaited<ReturnType<typeof api.applications.serviceStatus>>>([]),l
 const config=ref<PluginSummary|null>(null),configError=ref('')
 const auth=useAuthStore()
 const adding=ref(false),candidate=ref(''),candidates=ref<Awaited<ReturnType<typeof api.pluginConfig.nikkiCandidates>>>([]),ack=ref(false)
+const globalEdit=ref<NikkiSwitch|null>(null)
 const selected=ref<PluginAccessRow|null>(null),dns=ref(false),proxy=ref(false),busy=ref(false),message=ref('')
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
@@ -24,7 +25,7 @@ function edit(r:PluginAccessRow){
 async function perform(fn:()=>Promise<unknown>,msg:string){
   if(!active||busy.value||loading.value||!auth.canManage||auth.isMockMode)return
   busy.value=true;configError.value='';message.value=''
-  try{await fn();if(active){message.value=msg;selected.value=null}}
+  try{await fn();if(active){message.value=msg;selected.value=null;globalEdit.value=null;ack.value=false}}
   catch(e){if(active)configError.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!configError.value)await refresh()}}
 }
@@ -48,7 +49,7 @@ let ctrl:AbortController|null=null
 const fmt=(v:boolean|string|null)=>v===null?'未知':v===true?'启用':v===false?'关闭':v
 async function refresh(){
   if(busy.value||!active||!auth.canManage||auth.isMockMode)return
-  selected.value=null;adding.value=false;ack.value=false;candidates.value=[]
+  selected.value=null;globalEdit.value=null;adding.value=false;ack.value=false;candidates.value=[]
   ctrl?.abort();const c=new AbortController();ctrl=c;loading.value=true;error.value='';configError.value='';config.value=null
   try{
     const [service,settings]=await Promise.allSettled([api.applications.serviceStatus(props.app.initScripts??[],c.signal),api.pluginConfig.read(props.app.id,c.signal)])
@@ -90,6 +91,15 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();co
     <div v-for="f in config.flags" :key="f.label" class="row between line"><small>{{ f.label }}</small><b>{{ fmt(f.value) }}</b></div>
     <p v-if="config.kind==='tailscale'" class="sub">仅显示标准 OpenWrt 软件包配置，不读取 state 文件或认证密钥。</p>
     <template v-if="config.kind==='nikki'">
+      <h3>全局代理与 DNS 接管</h3>
+      <p class="sub">只修改明确保存的标准开关；可能影响所有设备。必须使用备用管理连接并检查实际网络，再确认保留。</p>
+      <div v-for="s in config.globalSwitches??[]" :key="s.key" class="row between line"><small>{{ s.key }}</small><button class="pill" :disabled="busy||loading||!!pending||!config.canEdit" @click="globalEdit=s;selected=null;adding=false;ack=false">{{ s.enabled?'关闭':'开启' }}</button></div>
+      <div v-if="globalEdit&&!pending" class="entry">
+        <b>{{ globalEdit.key }}：{{ globalEdit.enabled?'关闭':'开启' }}</b>
+        <label class="row"><input v-model="ack" type="checkbox">确认全局影响，已准备备用管理连接</label>
+        <button class="primary" :disabled="busy||!ack" @click="perform(()=>api.pluginConfig.setNikkiSwitch(globalEdit!.key,globalEdit!.enabled,!globalEdit!.enabled),'临时应用，请核对 DNS 与代理后确认')">临时应用</button>
+        <button class="pill" :disabled="busy" @click="globalEdit=null;ack=false">取消</button>
+      </div>
       <h3>LAN 访问控制规则（配置顺序）</h3>
       <p class="sub">代理关闭不代表设备禁网。支持单 MAC 开关编辑、追加 MyWrt 规则及移除 MyWrt 规则。不调整现有顺序，前面的 IP/MAC 或通配规则可能优先匹配。</p>
       <div v-for="(r,i) in config.rules" :key="r.section" class="entry">

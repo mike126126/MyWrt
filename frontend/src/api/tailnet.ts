@@ -6,6 +6,15 @@ const str=(v:unknown,max=128)=>typeof v==='string'&&v.length<=max&&!/[\x00-\x1f\
 const bool=(v:unknown)=>typeof v==='boolean'?v:null
 const ips=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'&&x.length<=45&&/^[0-9a-fA-F:.]+$/.test(x)).slice(0,16):[]
 const num=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:null
+function tailnetV4(v:unknown):v is string{
+  if(typeof v!=='string'||!/^\d{1,3}(\.\d{1,3}){3}$/.test(v))return false
+  const a=v.split('.').map(Number)
+  return a.every((n,i)=>n>=0&&n<=255&&String(n)===v.split('.')[i])&&a[0]===100&&a[1]!>=64&&a[1]!<=127
+}
+export function exitNodeArgs(target:string){
+  if(target!==''&&!tailnetV4(target))throw new ApiError('invalid','仅支持已知 Tailnet IPv4 出口节点')
+  return ['set','--exit-node='+target]
+}
 export function parseTailnetStatus(raw:unknown){
   const s=obj(raw)
   const state=str(s?.BackendState,32)
@@ -14,17 +23,42 @@ export function parseTailnetStatus(raw:unknown){
   const nodes=all.slice(0,256).flatMap(v=>{
     const p=obj(v)
     if(!p)return []
-    return [{name:str(p.HostName)||str(p.DNSName),os:str(p.OS,32),ips:ips(p.TailscaleIPs),online:bool(p.Online),active:bool(p.Active),rx:num(p.RxBytes),tx:num(p.TxBytes),exitNode:bool(p.ExitNode)}]
+    return [{name:str(p.HostName)||str(p.DNSName),os:str(p.OS,32),ips:ips(p.TailscaleIPs),online:bool(p.Online),active:bool(p.Active),rx:num(p.RxBytes),tx:num(p.TxBytes),exitNode:bool(p.ExitNode),exitOption:bool(p.ExitNodeOption),exitIp:ips(p.TailscaleIPs).find(tailnetV4)??''}]
   })
   const net=obj(s.CurrentTailnet),exit=obj(s.ExitNodeStatus)
   return {state,version:str(s.Version,160),ips:ips(s.TailscaleIPs),magicDns:bool(net?.MagicDNSEnabled),healthCount:Array.isArray(s.Health)?s.Health.length:null,
-    exitOnline:exit?bool(exit.Online):null,nodes,total:all.length,truncated:all.length>256}
+    exitOnline:exit?bool(exit.Online):null,exitSelected:!!exit,nodes,total:all.length,truncated:all.length>256}
 }
 export function validTailnetSettings(port:string,mode:string,stdout:boolean,stderr:boolean){
   return /^\d{1,5}$/.test(port)&&Number(port)>=1024&&Number(port)<=65535&&['nftables','iptables'].includes(mode)&&typeof stdout==='boolean'&&typeof stderr==='boolean'
 }
 export function createTailnetApi(client:ApiClient,tx:UciTransaction){
   const read=async()=>uciValues(await client.callRead('uci','get',{config:'tailscale',type:'settings'}))
+  async function cliPath(args:string[]){
+    if(!await client.checkAccess('ubus','file','exec'))throw new ApiError('permission','缺少原生执行权限')
+    for(const path of ['/usr/sbin/tailscale','/usr/bin/tailscale']){
+      if(!await client.checkAccess('file',[path,...args].join(' '),'exec')&&!await client.checkAccess('file',path,'exec'))continue
+      try{const r=await client.callRead<{type?:string}>('file','lstat',{path});if(r.type==='file'||r.type==='symlink')return path}catch(e){if(!(e instanceof ApiError)||e.kind!=='not-found')throw e}
+    }
+    throw new ApiError('permission','未找到具备原生权限的 Tailscale 命令')
+  }
+  async function status(signal?:AbortSignal){
+      const command='/usr/sbin/tailscale'
+      // Only fixed native CLI command. Do not read state/auth URL/key fields.
+      if(!await client.checkAccess('ubus','file','exec'))throw new ApiError('permission','缺少原生执行权限')
+      const paths=[command,'/usr/bin/tailscale']
+      for(const path of paths){
+        if(!await client.checkAccess('file',path,'exec'))continue
+        try{
+          const raw=await client.callWrite<{code?:unknown;stdout?:unknown}>('file','exec',{command:path,params:['status','--json']},{signal,timeout:12000})
+          if(raw.code!==0||typeof raw.stdout!=='string'||raw.stdout.length>524288)throw new ApiError('invalid','Tailscale 状态命令失败或结果过大')
+          let json:unknown
+          try{json=JSON.parse(raw.stdout)}catch{throw new ApiError('invalid','Tailscale 状态 JSON 无效')}
+          return parseTailnetStatus(json)
+        }catch(e){if(!(e instanceof ApiError)||e.kind!=='not-found')throw e}
+      }
+      throw new ApiError('unsupported','Tailscale CLI 不可用或缺少权限')
+  }
   return {
     async settings(){
       const s=(await read()).settings
@@ -58,22 +92,25 @@ export function createTailnetApi(client:ApiClient,tx:UciTransaction){
         if(after.tailscale?.running!==true||client.currentSession!==sid)throw new ApiError('invalid','重启后未确认服务运行，请通过备用管理入口核对')
       })
     },
-    async status(signal?:AbortSignal){
-      const command='/usr/sbin/tailscale'
-      // Only fixed native CLI command. Do not read state/auth URL/key fields.
-      if(!await client.checkAccess('ubus','file','exec'))throw new ApiError('permission','缺少原生执行权限')
-      const paths=[command,'/usr/bin/tailscale']
-      for(const path of paths){
-        if(!await client.checkAccess('file',path,'exec'))continue
-        try{
-          const raw=await client.callWrite<{code?:unknown;stdout?:unknown}>('file','exec',{command:path,params:['status','--json']},{signal,timeout:12000})
-          if(raw.code!==0||typeof raw.stdout!=='string'||raw.stdout.length>524288)throw new ApiError('invalid','Tailscale 状态命令失败或结果过大')
-          let json:unknown
-          try{json=JSON.parse(raw.stdout)}catch{throw new ApiError('invalid','Tailscale 状态 JSON 无效')}
-          return parseTailnetStatus(json)
-        }catch(e){if(!(e instanceof ApiError)||e.kind!=='not-found')throw e}
-      }
-      throw new ApiError('unsupported','Tailscale CLI 不可用或缺少权限')
+    status,
+    async setExitNode(target:string,before:string){
+      const args=exitNodeArgs(target)
+      return tx.guardUpdate(async()=>{
+        const sid=client.currentSession
+        if(!sid||!client.isAuthenticated||client.mode!=='router')throw new ApiError('auth','需要真实路由器登录')
+        const update=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+        if(update.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(update.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在软件包操作或未提交配置')
+        const current=await status()
+        const selected=current.nodes.filter(n=>n.exitNode===true)
+        if(current.state!=='Running'||current.truncated||selected.length>1||current.exitSelected!==!!selected.length||(selected[0]?.exitIp??'')!==before||target===before)throw new ApiError('invalid','当前出口节点状态已变化或无法核对')
+        if(target&&current.nodes.filter(n=>n.exitIp===target&&n.exitOption===true&&n.online===true).length!==1)throw new ApiError('invalid','目标不是唯一在线可用出口节点')
+        const path=await cliPath(args)
+        if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
+        const r=await client.callWrite<{code?:unknown}>('file','exec',{command:path,params:args},{timeout:20000})
+        if(r.code!==0||client.currentSession!==sid)throw new ApiError('invalid','出口节点请求结果不明确，请勿重复执行')
+        const after=await status(),active=after.nodes.filter(n=>n.exitNode===true)
+        if(after.truncated||after.state!=='Running'||after.exitSelected!==!!target||active.length!==(target?1:0)||(active[0]?.exitIp??'')!==target)throw new ApiError('invalid','未核对出口节点，请通过备用管理连接检查')
+      })
     }
   }
 }

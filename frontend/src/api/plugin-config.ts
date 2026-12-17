@@ -6,7 +6,15 @@ import {validFwxMac} from './fwx-control'
 type Value=boolean|string|null
 export interface PluginFlag {label:string;value:Value}
 export interface PluginAccessRow {section:string;editable:boolean;managed:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
-export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean;canAddRemove?:boolean}
+export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean;canAddRemove?:boolean;globalSwitches?:NikkiSwitch[]}
+export const NIKKI_SWITCHES=['router_proxy','lan_proxy','ipv4_proxy','ipv6_proxy','ipv4_dns_hijack','ipv6_dns_hijack'] as const
+export type NikkiSwitchKey=typeof NIKKI_SWITCHES[number]
+export interface NikkiSwitch {key:NikkiSwitchKey;enabled:boolean}
+export function nikkiSwitches(raw:unknown):NikkiSwitch[]{
+  const s=obj(raw)
+  if(s?.['.type']!=='proxy')return []
+  return NIKKI_SWITCHES.flatMap(key=>s[key]==='0'||s[key]==='1'?[{key,enabled:s[key]==='1'}]:[])
+}
 const flag=(v:unknown):boolean|null=>v==='1'||v===1||v===true?true:v==='0'||v===0||v===false?false:null
 const mode=(v:unknown,allowed:string[]):string|null=>typeof v==='string'&&allowed.includes(v)?v:null
 const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
@@ -47,7 +55,7 @@ export function parseNikki(raw:unknown):PluginSummary {
     ipv4:list(s?.ip,/^[0-9.]{7,15}$/),
     ipv6:list(s?.ip6,/^[0-9A-Fa-f:.]{2,45}$/),
   }))
-  return {kind:'nikki',flags,rules,truncated:acl.length>100}
+  return {kind:'nikki',flags,rules,truncated:acl.length>100,globalSwitches:nikkiSwitches(proxy)}
 }
 export function parseOaf(raw:unknown):PluginSummary {
   const rows=values(raw)
@@ -92,6 +100,17 @@ export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
       result.canEdit=config==='nikki'&&await configPermissions(client,'nikki',['set'])
       result.canAddRemove=config==='nikki'&&await configPermissions(client,'nikki',['add','delete'])
       return result
+    },
+    async setNikkiSwitch(key:NikkiSwitchKey,before:boolean,next:boolean){
+      return tx.run(async()=>{
+        if(!NIKKI_SWITCHES.includes(key)||typeof before!=='boolean'||typeof next!=='boolean'||before===next)throw new ApiError('invalid','无效代理开关')
+        const rows=uciValues(await client.callRead('uci','get',{config:'nikki',type:'proxy'}))
+        if(nikkiSwitches(rows.proxy).find(s=>s.key===key)?.enabled!==before)throw new ApiError('invalid','配置已变化或格式不支持')
+        const value=next?'1':'0'
+        return {config:'nikki',verifyType:'proxy',method:'set',args:{section:'proxy',values:{[key]:value}},label:'Nikki '+key,
+          matches:raw=>exactDeltas(raw,'nikki',[['set','proxy',key,value]]),
+          verify:rows=>nikkiSwitches(rows.proxy).find(s=>s.key===key)?.enabled===next}
+      })
     },
     async nikkiCandidates(){
       return parseLeaseCandidates(await client.callRead('luci-rpc','getDHCPLeases',{family:4}))

@@ -3,14 +3,16 @@ import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { api } from '@/api'
 import { ApiError,describeError } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
-import { FILE_ROOTS,type RouterFile } from '@/api/router-files'
+import { FILE_ROOTS,filePage,type RouterFile } from '@/api/router-files'
 import { formatBytes } from '@/utils/format'
 import { inspectBackup,type BackupEntry } from '@/api/backup-inspect'
 const props=defineProps<{mode:'harbor'|'backup'}>()
 const auth=useAuthStore()
 const root=ref<string>(FILE_ROOTS[0].path),path=ref(root.value),entries=ref<RouterFile[]>([]),preview=ref<{name:string;text:string}|null>(null)
 const query=ref(''),error=ref(''),message=ref(''),busy=ref(false),allowed=ref(false)
-const filtered=computed(()=>entries.value.filter(e=>e.name.toLowerCase().includes(query.value.toLowerCase())).slice(0,500))
+const page=ref(1),sort=ref<'name'|'size'>('name')
+const filtered=computed(()=>filePage(entries.value,query.value,page.value,sort.value))
+watch([query,sort],()=>{page.value=1})
 let ctrl:AbortController|null=null
 let active=true
 const archiveEntries=ref<BackupEntry[]>([])
@@ -56,7 +58,7 @@ async function work(fn:(c:AbortController)=>Promise<void>){
   finally{if(!c.signal.aborted&&active)busy.value=false}
 }
 async function list(next:string){
-  await work(async c=>{preview.value=null;clearEditor();mutable.value=false;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value='';mutable.value=await api.harbor.canModify(next)}})
+  await work(async c=>{preview.value=null;clearEditor();mutable.value=false;const rows=await api.files.list(next,c.signal);if(!c.signal.aborted&&auth.canManage){path.value=next;entries.value=rows;query.value='';page.value=1;mutable.value=await api.harbor.canModify(next)}})
 }
 async function changeRoot(){
   const old=FILE_ROOTS.find(r=>path.value===r.path||path.value.startsWith(r.path+'/'))?.path
@@ -127,6 +129,7 @@ async function download(){
         const a=document.createElement('a');a.href=url;a.download='openwrt-backup-'+new Date().toISOString().slice(0,10)+'.tar.gz'
         document.body.appendChild(a);a.click();a.remove()
         message.value='路由器已返回 gzip 备份，已发起下载；请检查下载目录。是否可恢复仍需独立校验。'
+        try{const rows=await inspectBackup(blob,c.signal);if(active&&!c.signal.aborted&&auth.canManage)message.value+=' 本地结构预检通过（'+rows.length+' 项）。'}catch{if(active&&!c.signal.aborted&&auth.canManage)message.value+=' 本地预检不支持该归档，请通过原生工具验证。'}
       }finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
     }catch(e){if(c.signal.aborted&&active){error.value='备份下载已取消或超时';busy.value=false}throw e}
     finally{clearTimeout(timer)}
@@ -151,8 +154,9 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
         <button class="pill" :disabled="busy" @click="begin('mkdir')">新建目录</button>
       </div>
       <input v-model="query" type="search" placeholder="筛选文件">
-      <p class="sub">{{ busy?'读取中…':entries.length+' 项，最多显示 500 项' }}</p>
-      <div v-for="e in filtered" :key="e.name" class="entry row between">
+      <label>排序<select v-model="sort"><option value="name">名称</option><option value="size">大小（降序）</option></select></label>
+      <p class="sub">{{ busy?'读取中…':filtered.count+' 项匹配 / '+entries.length+' 项' }}</p>
+      <div v-for="e in filtered.rows" :key="e.name" class="entry row between">
         <button class="link" :disabled="busy||(e.type!=='directory'&&(e.type!=='file'||path.startsWith('/etc/config')||e.size===null||e.size>65536))" @click="open(e)">{{ e.type==='directory'?'目录 · ':'' }}{{ e.name }}</button>
         <small>{{ e.type==='file'?formatBytes(e.size):e.type }}</small>
         <button v-if="(path==='/mnt'||path.startsWith('/mnt/'))&&e.type==='file'&&e.size!==null&&e.size<=65536" class="link" :disabled="busy" @click="downloadFile(e)">下载</button>
@@ -162,6 +166,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
           <button class="link" :disabled="busy" @click="begin('remove',e)">删除</button>
         </template>
       </div>
+      <div class="row between"><button class="pill" :disabled="busy||filtered.page<=1" @click="page=filtered.page-1">上一页</button><small>{{ filtered.page }}/{{ filtered.pages }}</small><button class="pill" :disabled="busy||filtered.page>=filtered.pages" @click="page=filtered.page+1">下一页</button></div>
       <div v-if="operation" class="entry">
         <b>{{ operation==='upload'?'上传文件':operation==='mkdir'?'新建目录':operation==='edit'?'编辑文件':operation==='rename'?'重命名':'删除' }} {{ target }}</b>
         <input v-if="operation==='upload'" type="file" :disabled="busy" aria-label="选择上传文件" @change="pickUpload">

@@ -16,6 +16,12 @@ export function parseFileEntries(raw:unknown):RouterFile[]{
     name:e.name,type:e.type,size:typeof e.size==='number'&&Number.isSafeInteger(e.size)&&e.size>=0?e.size:null,
   }]:[]).sort((a,b)=>Number(b.type==='directory')-Number(a.type==='directory')||a.name.localeCompare(b.name))
 }
+export function filePage(entries:RouterFile[],query:string,page:number,sort:'name'|'size'='name'){
+  const q=query.trim().toLowerCase().slice(0,255)
+  const rows=entries.filter(e=>e.name.toLowerCase().includes(q)).sort((a,b)=>Number(b.type==='directory')-Number(a.type==='directory')||(sort==='size'?(b.size??-1)-(a.size??-1):0)||a.name.localeCompare(b.name))
+  const pages=Math.max(1,Math.ceil(rows.length/50)),current=Math.min(pages,Math.max(1,Number.isSafeInteger(page)?page:1))
+  return {rows:rows.slice((current-1)*50,current*50),count:rows.length,pages,page:current}
+}
 export function createFilesApi(client:ApiClient){
   // Existing rpcd file ACL only, never elevate or use privileged shell commands.
   async function checkPath(path:string,kind:'directory'|'file',signal?:AbortSignal){
