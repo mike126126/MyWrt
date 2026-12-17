@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add guarded SSH port editing, HTTPS redirect enabling on existing HTTPS listener, and read-only target LAN subnet migration preflight.
+
 - Add guarded Tailscale LAN route advertisement/acceptance with native preference readback, and rescheduling of existing simple cron jobs without revealing or editing command text.
 
 - Add patched-native-CGI gated Harbor file transfers (32 MiB download, 8 MiB upload) with bounded reads and upload digest verification; restore ordinary full configuration archives matching the current native sysupgrade backup list and reject existing links or special files.

@@ -8,6 +8,7 @@ const props=defineProps<{mode:RoutingMode}>()
 const auth=useAuthStore()
 const v6=ref<Awaited<ReturnType<typeof api.routing.ipv6>>|null>(null),wan=ref<Awaited<ReturnType<typeof api.routing.wan>>|null>(null),routes=ref<Awaited<ReturnType<typeof api.routing.routes>>|null>(null),fw=ref<Awaited<ReturnType<typeof api.routing.firewall>>|null>(null)
 const lan=ref<Awaited<ReturnType<typeof api.routing.lan>>|null>(null),lanPrefix=ref(24),pppUser=ref(''),pppPass=ref('')
+const migration=ref<Awaited<ReturnType<typeof api.routing.lanMigrationCheck>>|null>(null),migrationPrefix=ref(24)
 const lp=ref(''),wp=ref(''),proto=ref(''),address=ref(''),mask=ref(''),gateway=ref(''),target=ref(''),metric=ref('100'),ack=ref(false)
 const aclCandidates=ref<Awaited<ReturnType<typeof api.routing.aclCandidates>>>([]),aclMac=ref(''),aclProto=ref('tcp'),aclPort=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
@@ -15,7 +16,7 @@ const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 let active=true
 let timer:ReturnType<typeof setInterval>|undefined
-function clear(){aclCandidates.value=[];aclMac.value='';lan.value=null;pppUser.value='';pppPass.value='';v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
+function clear(){aclCandidates.value=[];aclMac.value='';lan.value=null;migration.value=null;pppUser.value='';pppPass.value='';v6.value=null;wan.value=null;routes.value=null;fw.value=null;ack.value=false}
 watch(()=>auth.canManage,v=>{if(!v)clear()})
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
@@ -23,7 +24,7 @@ async function refresh(){
   try{
     if(props.mode==='ipv6'){const r=await api.routing.ipv6();if(active&&auth.canManage){v6.value=r;lp.value=r.lanPrefix;wp.value=r.wanPrefix}}
     else if(props.mode==='wan'){const r=await api.routing.wan();if(active&&auth.canManage){wan.value=r;proto.value=r.proto;address.value=r.address;mask.value=r.mask;gateway.value=r.gateway}}
-    else if(props.mode==='lan'){const r=await api.routing.lan();if(active&&auth.canManage){lan.value=r;address.value=r.address;lanPrefix.value=r.prefix}}
+    else if(props.mode==='lan'){const r=await api.routing.lan();if(active&&auth.canManage){lan.value=r;address.value=r.address;lanPrefix.value=r.prefix;migrationPrefix.value=r.prefix}}
     else if(props.mode==='route'){const r=await api.routing.routes();if(active&&auth.canManage)routes.value=r}
     else{const r=await api.routing.firewall();if(active&&auth.canManage)fw.value=r;if(props.mode==='acl'){const a=await api.routing.aclCandidates();if(active&&auth.canManage)aclCandidates.value=a}}
   }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
@@ -36,6 +37,7 @@ async function perform(fn:()=>Promise<unknown>,msg='临时配置已应用，请�
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
 }
+async function checkMigration(){if(busy.value||!auth.canManage)return;busy.value=true;error.value='';migration.value=null;try{const r=await api.routing.lanMigrationCheck(address.value,migrationPrefix.value);if(active&&auth.canManage)migration.value=r}catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}finally{if(active)busy.value=false}}
 function saveWan(){const u=pppUser.value,p=pppPass.value;pppUser.value='';pppPass.value='';void perform(()=>api.routing.setWan(wan.value!.proto,proto.value,address.value,mask.value,gateway.value,u,p))}
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
 onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
@@ -80,7 +82,10 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);clear()})
         <p class="sub">仅允许在原子网内修改管理 IP，避开 DHCP 地址池、静态保留及已知设备。必须从不会随本次操作改变的管理入口确认；若失联等待原生回滚。跨子网迁移使用原生页面。</p>
         <label>管理 IPv4<input v-model="address"></label>
         <p>当前前缀 /{{ lan.prefix }}</p>
-        <button class="primary" :disabled="busy||!ack||!lan.canWrite||address===lan.address" @click="perform(()=>api.routing.setLan(lan!.address,lan!.prefix,address,lanPrefix))">临时应用管理地址</button>
+        <label>迁移预检前缀<input v-model.number="migrationPrefix" type="number" min="16" max="30" :disabled="busy"></label>
+        <button class="pill" :disabled="busy||!address" @click="checkMigration">检查目标子网（只读）</button>
+        <div v-if="migration" class="entry"><b>{{ migration.subnet }}</b><div>冲突或无法核对的接口：{{ migration.conflicting.join(', ')||'未发现' }}</div><div>静态保留 {{ migration.reservations }} · 路由 {{ migration.routes }} · 当前租约 {{ migration.leases }}</div><div>原 DHCP 地址池偏移：{{ migration.poolFits?'适配目标范围':'不适配' }}</div><p class="sub">只读预检，不代表可以安全迁移；插件、DNS、防火墙、端口转发等依赖仍需独立核查。</p></div>
+        <button class="primary" :disabled="busy||!ack||!lan.canWrite||address===lan.address||migrationPrefix!==lan.prefix" @click="perform(()=>api.routing.setLan(lan!.address,lan!.prefix,address,lanPrefix))">临时应用管理地址</button>
       </template>
       <template v-if="routes">
         <p class="sub">仅新增经 LAN 内其他网关转发的 IPv4 静态路由，不允许默认路由、覆盖当前 LAN 或修改其他工具创建的路由。</p>

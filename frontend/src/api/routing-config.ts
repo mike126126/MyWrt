@@ -72,6 +72,22 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
       const x=await lanContext()
       return {address:x.sub.address,prefix:x.sub.prefix,canWrite:await configPermissions(client,'network',['set'])}
     },
+    async lanMigrationCheck(address:string,prefix:number){
+      const x=await lanContext()
+      if(!Number.isInteger(prefix)||prefix<16||prefix>30)throw new ApiError('invalid','前缀须为 16–30')
+      const next=parseLanSubnet({'.type':'interface',proto:'static',ipaddr:address,netmask:toIp(2**32-2**(32-prefix))})
+      if(!next)throw new ApiError('invalid','LAN 地址无效')
+      const overlap=(base:number,size:number)=>next.base<base+size&&base<next.base+next.size
+      const conflicting:string[]=[]
+      for(const i of x.interfaces){if(i.interface==='lan')continue;for(const a of i['ipv4-address']??[]){
+        if(typeof a.address!=='string'||typeof a.mask!=='number'||!Number.isInteger(a.mask)||a.mask<0||a.mask>32){conflicting.push(i.interface??'未知接口');continue}
+        const n=number(a.address),size=2**(32-a.mask)
+        if(n===null||overlap(Math.floor(n/size)*size,size))conflicting.push(i.interface??'未知接口')
+      }}
+      const reservations=Object.values(x.dhcp).filter(s=>s['.type']==='host'&&s.ip!==undefined).length
+      const routes=Object.values(x.network).filter(s=>s['.type']==='route'||s['.type']==='route6').length
+      return {subnet:toIp(next.base)+'/'+prefix,same:next.base===x.sub.base&&next.size===x.sub.size,conflicting:[...new Set(conflicting)],reservations,routes,leases:x.leases.length,poolFits:validPool(next,Number(x.pool.start),Number(x.pool.limit),[])}
+    },
     async setLan(beforeAddress:string,beforePrefix:number,address:string,prefix:number){
       return tx.run(async()=>{
         const x=await lanContext(),s=x.s

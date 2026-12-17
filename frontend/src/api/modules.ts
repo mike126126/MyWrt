@@ -530,7 +530,7 @@ export function createApiModules(client: ApiClient) {
     accounting: createAccountingApi(client),
     connections: createConnectionsApi(client),
     wireless: createWirelessApi(client,transaction),
-    advancedStatus: createAdvancedStatusApi(client),
+    advancedStatus: createAdvancedStatusApi(client,transaction),
     fwx: createFwxApi(client,transaction),
     fwxNative: createFwxNativeApi(client,transaction),
     fwxRecords: createFwxRecordsApi(client),
