@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {canonicalDomain,hasDomainConflict,ntpServers} from '@/api/local-settings'
+import {canonicalDomain,hasDomainConflict,ntpServers,accountingService} from '@/api/local-settings'
 describe('Local DNS and NTP validation',()=>{
   it('normalizes DNS names and rejects unsafe or ambiguous input',()=>{
     expect(canonicalDomain(' NAS.Example.COM. ')).toBe('nas.example.com')
@@ -11,4 +11,9 @@ describe('Local DNS and NTP validation',()=>{
     expect(ntpServers('time.example.com 192.168.1.1 time.example.com')).toEqual(['time.example.com','192.168.1.1'])
     for(const v of ['-a','999.1.1.1','https://example.com','a;b',''])expect(()=>ntpServers(v)).toThrow()
   })
+})
+
+it('restricts startup writes to known accounting providers',()=>{
+  for(const n of ['vnstat','vnstatd','nlbwmon'])expect(accountingService(n)).toBe(true)
+  for(const n of ['network','firewall','rpcd','uhttpd','dropbear','nikki','../vnstat','vnstat;id'])expect(accountingService(n)).toBe(false)
 })

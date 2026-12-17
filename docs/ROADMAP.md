@@ -59,3 +59,5 @@
 - Nikki 首个专用写入：仅允许已有启用且只有一个 MAC 条件的标准 LAN 访问控制规则，编辑其已明确保存的 dns/proxy 两个开关。保留规则顺序，不创建、删除或改写其他条件；使用原生 ACL、共享事务、按类型读取校验与回滚。上游 Nikki init 有 procd reload trigger，但隔离 rpcd 测试不验证真实流量或 reload 效果。FWX 仍只读，全面禁网不是此功能。
 
 - P2 用户会话及设备详情新增按在线设备唯一 IPv4 匹配原生 LuCI getConntrackList 的手动快照；调用前检查原生 ACL、内核计数 ≤4096，最多展示 200 个匹配项。原生连接表可能排除 TIME_WAIT、硬件卸载或代理流量，不是历史记录或完整上网审计。无额外后台采样或反向 DNS 查询。
+
+- Tailscale 标准 OpenWrt settings 配置投影（UDP 端口、防火墙模式、日志开关），不读取 state 文件或认证密钥，不推断 Tailnet 连接。启动项专用写入仅限已安装 vnStat/nlbwmon 自启；原生 rc.list/rc.init ACL，显式确认、共享事务互斥、软件包状态及 UCI 暂存检查，执行后必须重新读取自启状态（原生 rc.init 不保证子进程成功）；不启动或停止当前服务。

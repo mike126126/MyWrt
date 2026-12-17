@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add Tailscale standard settings summary and verified native boot-enable/disable controls restricted to accounting providers.
 - Add on-demand native conntrack snapshots filtered by a unique online IPv4 device, distinct from cumulative accounting.
 - Add guarded editing of DNS/proxy switches on existing enabled single-MAC Nikki ACL rows, using native rollback and scoped verification.
 - Add schema-checked read-only Nikki LAN/DNS/proxy and FWX/OpenAppFilter config summaries; do not equate settings with enforcement or expose subscription/authentication values.

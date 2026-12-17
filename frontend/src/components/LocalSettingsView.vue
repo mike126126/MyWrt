@@ -10,6 +10,7 @@ const ntp=ref<Awaited<ReturnType<typeof api.localSettings.ntp>>|null>(null)
 const services=ref<Awaited<ReturnType<typeof api.localSettings.services>>>([])
 const name=ref(''),ip=ref(''),servers=ref(''),search=ref('')
 const busy=ref(false),error=ref(''),message=ref('')
+const startupEdit=ref<{name:string;enabled:boolean}|null>(null)
 const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
 const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
 const shown=computed(()=>services.value.filter(s=>s.name.toLowerCase().includes(search.value.toLowerCase())))
@@ -17,7 +18,7 @@ let active=true
 let timer:ReturnType<typeof setInterval>|undefined
 async function refresh(){
   if(!active||!auth.canManage||auth.isMockMode||busy.value)return
-  busy.value=true;error.value=''
+  busy.value=true;error.value='';startupEdit.value=null
   try {
     if(props.mode==='domains'){const v=await api.localSettings.domains();if(active&&auth.canManage)dns.value=v}
     else if(props.mode==='time'){const v=await api.localSettings.ntp();if(active&&auth.canManage){ntp.value=v;servers.value=v.servers.join('\n')}}
@@ -31,6 +32,12 @@ async function perform(fn:()=>Promise<unknown>,msg:string){
   try{await fn();if(active)message.value=msg}
   catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
   finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
+}
+function saveStartup(){
+  const edit=startupEdit.value
+  if(!edit)return
+  startupEdit.value=null
+  void perform(()=>api.localSettings.setAccountingStartup(edit.name,edit.enabled,!edit.enabled),'已重新读取并核对自启状态；当前服务运行状态未修改。')
 }
 onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
 onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;ntp.value=null;services.value=[]})
@@ -75,9 +82,18 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;n
         <button class="primary" :disabled="busy||!ntp.supported||!ntp.canWrite||!servers.trim()" @click="perform(()=>api.localSettings.setNtp(servers),'临时应用，核对后确认')">临时保存 NTP</button>
       </template>
       <template v-else-if="mode==='services'">
-        <p class="sub">开机自启取自 LuCI init_enabled，不等同于当前运行。启停及自启修改仍由原生页面管理。</p>
+        <p class="sub">开机自启不等同于当前运行。仅允许修改已安装 vnStat / nlbwmon 计量服务的开机自启，不会立即启动、停止或重启服务。其他服务使用原生页面。</p>
         <input v-model="search" type="search" placeholder="搜索启动项" aria-label="搜索启动项">
-        <div v-for="s in shown" :key="s.name" class="row between line"><span>{{ s.name }}</span><small>{{ s.enabled===null?'未知':s.enabled?'已启用':'未启用' }} · 顺序 {{ s.index }}</small></div>
+        <div v-for="s in shown" :key="s.name" class="row between line">
+          <span>{{ s.name }}</span><small>{{ s.enabled===null?'未知':s.enabled?'已启用':'未启用' }} · 顺序 {{ s.index }}</small>
+          <button v-if="s.canChange&&s.enabled!==null" class="pill" :disabled="busy" @click="startupEdit={name:s.name,enabled:s.enabled}">修改自启</button>
+        </div>
+        <div v-if="startupEdit" class="entry">
+          <b>{{ startupEdit.name }}：{{ startupEdit.enabled?'关闭':'启用' }}开机自启</b>
+          <p class="sub">此操作没有 UCI 自动回滚；关闭后下次启动可能不再收集流量数据。</p>
+          <button class="primary" :disabled="busy" @click="saveStartup">确认修改</button>
+          <button class="pill" :disabled="busy" @click="startupEdit=null">取消</button>
+        </div>
         <p v-if="!busy&&!shown.length" class="sub">没有匹配的启动项。</p>
       </template>
     </template>

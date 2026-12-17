@@ -72,9 +72,10 @@ onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);ctrl?.abort();co
     </div>
   </div>
   <div v-if="config" class="entry">
-    <h3>{{ config.kind==='nikki'?'Nikki 代理与 DNS 配置':'FWX / OpenAppFilter 配置' }}</h3>
+    <h3>{{ config.kind==='nikki'?'Nikki 代理与 DNS 配置':config.kind==='tailscale'?'Tailscale 服务配置':'FWX / OpenAppFilter 配置' }}</h3>
     <p class="sub">以下是实际 UCI 配置值，不是运行效果。未知版本或无权限不推断。</p>
     <div v-for="f in config.flags" :key="f.label" class="row between line"><small>{{ f.label }}</small><b>{{ fmt(f.value) }}</b></div>
+    <p v-if="config.kind==='tailscale'" class="sub">仅显示标准 OpenWrt 软件包配置，不读取 state 文件、认证密钥或 Tailnet 节点清单。</p>
     <template v-if="config.kind==='nikki'">
       <h3>LAN 访问控制规则（配置顺序）</h3>
       <p class="sub">代理关闭不代表设备禁网。仅支持编辑已有启用的单 MAC 规则的 DNS 与代理开关，不新增、删除或调整顺序。</p>

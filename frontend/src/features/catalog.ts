@@ -188,7 +188,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['hostname', '系统配置', '系统主机名（时区仍由原生管理）', 'configuration', 'available'],
     ['time', '时间同步', '路由器时间与现有 NTP 服务器列表', 'configuration', 'available'],
     ['admin', '管理访问', 'HTTPS、SSH 和会话超时', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
-    ['services', '启动项', '查看真实开机自启设置（只读）', 'configuration', 'available'],
+    ['services', '启动项', '查看开机自启及计量服务自启设置', 'configuration', 'available'],
     ['tasks', '计划任务', '按指定时间执行维护任务', 'planned-write', 'not-implemented', 'v0.1.0-alpha.6'],
   ]),
   buildGroup(4, '文件与维护', 7, 1, [

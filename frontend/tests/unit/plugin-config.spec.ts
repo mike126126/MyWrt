@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {parseNikki,parseOaf,editableNikkiRule} from '@/api/plugin-config'
+import {parseNikki,parseOaf,editableNikkiRule,parseTailscale} from '@/api/plugin-config'
 describe('Plugin config schema projections',()=>{
   it('reports configured Nikki policy without exposing secrets or inferring defaults',()=>{
     const r=parseNikki({values:{config:{'.type':'config',enabled:'1',secret:'never-return'},proxy:{'.type':'proxy',tcp_mode:'tproxy',ipv4_dns_hijack:'1'},r1:{'.type':'lan_access_control',enabled:'1',dns:'0',proxy:'1',mac:['02:00:00:00:00:01'],password:'never-return'}}})
@@ -22,4 +22,11 @@ describe('Nikki editable rule boundary',()=>{
     for(const row of [{...rule,ip:['192.168.1.2']},{...rule,mac:['02:00:00:00:00:01','02:00:00:00:00:02']},{...rule,enabled:'0'},{...rule,dns:undefined},{...rule,mac:['01:00:00:00:00:01']},{...rule,unknown:'x'}])expect(editableNikkiRule('cfg001',row)).toBeNull()
     expect(editableNikkiRule('../bad',rule)).toBeNull()
   })
+})
+
+it('projects only supported Tailscale settings without state or authentication material',()=>{
+  const r=parseTailscale({values:{settings:{'.type':'settings',port:'41641',fw_mode:'nftables',log_stdout:'1',state_file:'/secret',authkey:'secret-value'}}})
+  expect(r.flags.map(f=>f.value)).toEqual(['41641','nftables',true,null])
+  expect(JSON.stringify(r)).not.toContain('secret')
+  expect(()=>parseTailscale({values:{}})).toThrow()
 })

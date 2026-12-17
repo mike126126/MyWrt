@@ -4,7 +4,7 @@ import {configPermissions,exactDeltas,uciValues,type UciTransaction} from './uci
 type Value=boolean|string|null
 export interface PluginFlag {label:string;value:Value}
 export interface PluginAccessRow {section:string;editable:boolean;enabled:boolean|null;dns:boolean|null;proxy:boolean|null;macs:string[];ipv4:string[];ipv6:string[]}
-export interface PluginSummary {kind:'nikki'|'oaf';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean}
+export interface PluginSummary {kind:'nikki'|'oaf'|'tailscale';flags:PluginFlag[];rules:PluginAccessRow[];truncated:boolean;canEdit?:boolean}
 const flag=(v:unknown):boolean|null=>v==='1'||v===1||v===true?true:v==='0'||v===0||v===false?false:null
 const mode=(v:unknown,allowed:string[]):string|null=>typeof v==='string'&&allowed.includes(v)?v:null
 const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
@@ -58,16 +58,27 @@ export function parseOaf(raw:unknown):PluginSummary {
   if(flags.every(f=>f.value===null))throw new ApiError('unsupported','FWX 配置结构未知')
   return {kind:'oaf',flags,rules:[],truncated:false}
 }
+export function parseTailscale(raw:unknown):PluginSummary{
+  const s=obj(values(raw)?.settings)
+  if(!s||s['.type']!=='settings')throw new ApiError('unsupported','未识别到标准 Tailscale 配置')
+  const p=typeof s.port==='string'&&/^\d{1,5}$/.test(s.port)?Number(s.port):NaN
+  return {kind:'tailscale',rules:[],truncated:false,flags:[
+    {label:'UDP 监听端口配置',value:Number.isInteger(p)&&p>=1&&p<=65535?String(p):null},
+    {label:'防火墙模式配置',value:mode(s.fw_mode,['nftables','iptables'])},
+    {label:'标准输出日志',value:flag(s.log_stdout)},
+    {label:'标准错误日志',value:flag(s.log_stderr)},
+  ]}
+}
 export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
   return {
     async read(id:string,signal?:AbortSignal):Promise<PluginSummary|null>{
-      const config=id==='nikki'?'nikki':['openappfilter','fwx-appfilter'].includes(id)?'fwx':null
+      const config=id==='nikki'?'nikki':['openappfilter','fwx-appfilter'].includes(id)?'fwx':id==='tailscale'?'tailscale':null
       if(!config)return null
       if(!await client.checkAccess('uci',config,'read'))throw new ApiError('permission','缺少插件原生配置读取权限')
       // Only selected types/options are projected. Nikki profiles, subscriptions,
       // auth, proxy secrets and FWX feature tokens are never returned to the UI.
       // Request named types individually rather than reading full plugin config.
-      const types=config==='nikki'?['config','proxy','lan_access_control']:['appfilter','macfilter','record']
+      const types=config==='nikki'?['config','proxy','lan_access_control']:config==='fwx'?['appfilter','macfilter','record']:['settings']
       const results=await Promise.all(types.map(type=>client.callRead<unknown>('uci','get',{config,type},{signal})))
       const all:Record<string,unknown>=Object.create(null)
       for(const raw of results){
@@ -75,7 +86,7 @@ export function createPluginConfigApi(client:ApiClient,tx:UciTransaction){
         if(!sections)throw new ApiError('invalid','插件配置响应异常')
         for(const [name,s] of Object.entries(sections))all[name]=s
       }
-      const result=config==='nikki'?parseNikki({values:all}):parseOaf({values:all})
+      const result=config==='nikki'?parseNikki({values:all}):config==='fwx'?parseOaf({values:all}):parseTailscale({values:all})
       result.canEdit=config==='nikki'&&await configPermissions(client,'nikki',['set'])
       return result
     },

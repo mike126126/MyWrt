@@ -1,6 +1,6 @@
 import type { ApiClient } from './client'
 import { ApiError } from './errors'
-import { configPermissions, exactDeltas, uciValues, type UciSection, type UciTransaction } from './uci-transaction'
+import { configPermissions, exactDeltas, noChanges, uciValues, type UciSection, type UciTransaction } from './uci-transaction'
 import { ipv4Dns } from './network-config'
 
 export function validHost(value:string):boolean {
@@ -16,6 +16,7 @@ export function ntpServers(value:string):string[] {
   if(!servers.length||servers.length>8||servers.some(s=>!validHost(s)||(/^[0-9.]+$/.test(s)&&!ipv4Dns(s))))throw new ApiError('invalid','请输入 1–8 个有效服务器域名或 IPv4 地址')
   return servers
 }
+export const accountingService=(name:string)=>['vnstat','vnstatd','nlbwmon'].includes(name)
 const own=(o:object,k:string)=>Object.hasOwn(o,k)
 const keys=(s:UciSection)=>Object.keys(s).filter(k=>!k.startsWith('.')).sort().join(',')
 const sectionId=(s:string)=>/^mywrt_domain_[0-9a-f]{16}$/.test(s)
@@ -90,11 +91,39 @@ export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
   async function services(){
     const raw=await client.callRead<Record<string,unknown>>('luci','getInitList')
     if(!raw||typeof raw!=='object'||raw.error)throw new ApiError('unsupported','无法读取原生启动项')
+    const canChange=await client.checkAccess('ubus','rc','init')&&await client.checkAccess('ubus','rc','list')
     return Object.entries(raw).flatMap(([name,value])=>{
       if(!/^[A-Za-z0-9_.-]{1,64}$/.test(name)||!value||typeof value!=='object')return []
       const v=value as {enabled?:unknown;index?:unknown;stop?:unknown}
-      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.index==='number'||typeof v.index==='string'?String(v.index):'—'}]
+      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.index==='number'||typeof v.index==='string'?String(v.index):'—',canChange:canChange&&accountingService(name)&&typeof v.enabled==='boolean'}]
     }).sort((a,b)=>a.name.localeCompare(b.name))
   }
-  return {domains,addDomain,removeDomain,ntp,setNtp,services}
+  async function setAccountingStartup(name:string,before:boolean,enabled:boolean){
+    if(!accountingService(name)||typeof before!=='boolean'||typeof enabled!=='boolean'||before===enabled)
+      throw new ApiError('invalid','仅支持已知流量计量服务的自启状态变更')
+    return tx.guardUpdate(async()=>{
+      const sid=client.currentSession
+      if(!sid||client.mode!=='router'||!client.isAuthenticated)throw new ApiError('auth','需要真实路由器登录')
+      if(!await client.checkAccess('ubus','rc','list')||!await client.checkAccess('ubus','rc','init'))
+        throw new ApiError('permission','缺少原生启动项权限')
+      const update=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+      if(update.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(update.state))||
+          !noChanges(await client.callRead('uci','changes')))
+        throw new ApiError('invalid','存在软件包更新或未提交配置，请先处理')
+      const readEnabled=async()=>{
+        const rows=await client.callRead<Record<string,{enabled?:unknown}>>('rc','list',{name,skip_running_check:true})
+        const v=rows[name]?.enabled
+        if(typeof v!=='boolean')throw new ApiError('unsupported','无法核对实际自启状态')
+        return v
+      }
+      if(await readEnabled()!==before||client.currentSession!==sid)throw new ApiError('invalid','启动项状态已变化，请重新读取')
+      // rc.init acknowledges completion even when the init script fails.
+      // Never treat an RPC response alone as proof of success.
+      await client.callWrite('rc','init',{name,action:enabled?'enable':'disable'},{timeout:15000})
+      if(client.currentSession!==sid||await readEnabled()!==enabled)
+        throw new ApiError('invalid','未能确认自启状态变化，请核对原生页面，不要重复执行')
+      return enabled
+    })
+  }
+  return {domains,addDomain,removeDomain,ntp,setNtp,services,setAccountingStartup}
 }
