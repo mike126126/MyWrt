@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages} from '@/api/optional-packages'
+import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages,appendCustomFeed,catalogInstallCommand} from '@/api/optional-packages'
 describe('Native package boundaries',()=>{
  it('limits mutating operations to known packages',()=>{
    expect(packageCommand('install','vnstat2')).toBe('/usr/libexec/package-manager-call install vnstat2')
@@ -32,4 +32,13 @@ it('parses native APK and OPKG catalogs without guessing feed priority',()=>{
   expect(()=>availablePackages('[{"name":"--force","version":"1"}]','apk')).toThrow()
   expect(packageCommand('remove','iperf3')).toContain(' remove iperf3')
   expect(()=>packageCommand('upgrade','kernel' as 'iperf3')).toThrow()
+})
+
+it('appends only explicit HTTPS custom feeds and guards catalog installation',()=>{
+  expect(appendCustomFeed('# keep\n','/etc/opkg/customfeeds.conf','https://example.org/feed','custom')).toBe('# keep\nsrc/gz custom https://example.org/feed\n')
+  expect(appendCustomFeed('','/etc/apk/repositories.d/customfeeds.list','https://example.org/feed','')).toBe('https://example.org/feed\n')
+  for(const url of ['http://example.org','https://u:p@example.org/feed','https://example.org/feed?key=x','https://example.org/a b'])expect(()=>appendCustomFeed('','/etc/opkg/customfeeds.conf',url,'custom')).toThrow()
+  expect(()=>appendCustomFeed('','/etc/opkg/distfeeds.conf','https://example.org/feed','custom')).toThrow()
+  expect(catalogInstallCommand('htop')).toContain(' install htop')
+  for(const name of ['kernel','kmod-test','busybox','--force','mywrt-core','a;b'])expect(()=>catalogInstallCommand(name)).toThrow()
 })

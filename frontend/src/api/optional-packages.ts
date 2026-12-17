@@ -41,6 +41,32 @@ export function feedHosts(text:string){
   }
   return [...hosts].sort()
 }
+const CUSTOM_FEEDS=['/etc/apk/repositories.d/customfeeds.list','/etc/opkg/customfeeds.conf'] as const
+type CustomFeed=typeof CUSTOM_FEEDS[number]
+export function feedUrl(value:string){
+  if(typeof value!=='string'||value.length>512||/[\s\x00-\x1f\x7f\\]/.test(value)||!/^https:\/\//.test(value))throw new ApiError('invalid','软件源必须是无认证信息的 HTTPS URL')
+  let u:URL
+  try{u=new URL(value)}catch{throw new ApiError('invalid','软件源 URL 无效')}
+  if(!u.hostname||u.username||u.password||u.search||u.hash||u.href!==value&&u.href!==value+'/')throw new ApiError('invalid','软件源不允许认证、查询参数或片段')
+  return value
+}
+export function appendCustomFeed(raw:string,path:string,url:string,name:string){
+  if(!CUSTOM_FEEDS.includes(path as CustomFeed)||raw.length>65536||raw.includes('\0'))throw new ApiError('invalid','不支持修改该软件源文件')
+  const value=feedUrl(url),apk=path===CUSTOM_FEEDS[0]
+  if(!apk&&!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/.test(name))throw new ApiError('invalid','软件源名称无效')
+  const lines=raw.split(/\r?\n/).filter(v=>v.trim()&&!v.trimStart().startsWith('#'))
+  if(lines.some(l=>l.split(/\s+/).some(t=>t.replace(/\/$/,'')===value.replace(/\/$/,''))))throw new ApiError('invalid','该软件源已存在')
+  if(!apk&&lines.some(l=>l.trim().split(/\s+/)[1]===name))throw new ApiError('invalid','软件源名称重复')
+  return raw+(raw&&!raw.endsWith('\n')?'\n':'')+(apk?value:'src/gz '+name+' '+value)+'\n'
+}
+async function feedRevision(raw:string){
+  if(!globalThis.crypto?.subtle)return ''
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('')
+}
+export function catalogInstallCommand(name:string){
+  if(typeof name!=='string'||!/^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(name)||/^(?:kernel|kmod-|libc(?:$|-)|base-files$|busybox$|procd(?:$|-)|ubus(?:$|-)|uci(?:$|-)|rpcd(?:$|-)|firewall[34]?$|nftables(?:$|-)|mywrt(?:$|-)|luci-theme-mywrt$|apk(?:$|-)|opkg(?:$|-))/.test(name))throw new ApiError('invalid','核心系统包或不支持的软件包名称')
+  return TOOL+' install '+name
+}
 export function packageCommand(action:PackageAction,name?:OptionalTool){
   if(action==='update'&&name===undefined)return TOOL+' update'
   if(['install','remove','upgrade'].includes(action)&&name!==undefined&&OPTIONAL_TOOLS.includes(name))return TOOL+' '+action+' '+name
@@ -101,10 +127,52 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
         if(!await client.checkAccess('file',path,'read'))return null
         try{
           const raw=await client.callRead<{data?:unknown}>('file','read',{path})
-          return typeof raw.data==='string'?{path,hosts:feedHosts(raw.data)}:null
+          return typeof raw.data==='string'?{path,hosts:feedHosts(raw.data),revision:await feedRevision(raw.data),canAppend:CUSTOM_FEEDS.includes(path as CustomFeed)&&await client.checkAccess('file',path,'write')&&await client.checkAccess('ubus','file','write')}:null
         }catch(e){if(e instanceof ApiError&&['not-found','permission','unsupported'].includes(e.kind))return null;throw e}
       }))
       return {rows:all.filter(r=>r!==null),canUpdate:await allowed(packageCommand('update'))}
+    },
+    async appendFeed(path:string,revision:string,url:string,name:string){
+      return tx.guardUpdate(async()=>{
+        const sid=client.currentSession
+        if(!sid||!client.isAuthenticated||client.mode!=='router'||!globalThis.crypto?.subtle||!CUSTOM_FEEDS.includes(path as CustomFeed)||!/^[0-9a-f]{64}$/.test(revision))throw new ApiError('invalid','需要真实 HTTPS 管理会话及现有自定义软件源')
+        const state=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+        if(state.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(state.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在更新或未提交配置')
+        if(!await client.checkAccess('file',path,'read')||!await client.checkAccess('file',path,'write')||!await client.checkAccess('ubus','file','write'))throw new ApiError('permission','缺少原生软件源权限')
+        const st=await client.callRead<{type?:string;uid?:number;mode?:number}>('file','lstat',{path})
+        if(st.type!=='file'||st.uid!==0||typeof st.mode!=='number'||(st.mode&0o7022)!==0)throw new ApiError('invalid','软件源不是安全普通文件')
+        const read=async()=>{const r=await client.callRead<{data?:unknown}>('file','read',{path});if(typeof r.data!=='string')throw new ApiError('invalid','无法读取软件源');return r.data}
+        const before=await read()
+        if(await feedRevision(before)!==revision)throw new ApiError('invalid','软件源已变化，请重新读取')
+        const next=appendCustomFeed(before,path,url,name)
+        if(await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','软件源或会话已变化')
+        await client.callWrite('file','write',{path,data:next},{timeout:15000})
+        if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','写入结果不明确，请核对原生页面')
+      })
+    },
+    async installCatalog(name:string,version:string){
+      const command=catalogInstallCommand(name)
+      return tx.guardUpdate(async()=>{
+        const sid=client.currentSession
+        if(!sid||!client.isAuthenticated||client.mode!=='router'||!await allowed(command))throw new ApiError('permission','缺少原生安装权限')
+        const state=await client.callRead<Record<string,unknown>>('mywrt.update','status')
+        if(state.ok===false||!['idle','completed','failed','cancelled','rolled-back'].includes(String(state.state))||!noChanges(await client.callRead('uci','changes')))throw new ApiError('invalid','存在更新或未提交配置')
+        const before=await this.inventory()
+        if(before.rows.some(r=>r.name===name))throw new ApiError('invalid','软件已安装，拒绝自动升级')
+        const catalog=await this.catalog()
+        const versions=catalog.rows.filter(r=>r.name===name)
+        if(versions.length!==1||versions[0]?.version!==version)throw new ApiError('invalid','软件源存在多个版本或索引已变化，请使用原生管理')
+        if(client.currentSession!==sid)throw new ApiError('auth','会话已改变')
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),180000)
+        try{
+          const res=await fetch('/cgi-bin/cgi-exec',{method:'POST',body:new URLSearchParams({sessionid:sid.sid,command,stderr:'0'}),cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal})
+          const result=JSON.parse(await boundedText(res)) as {code?:unknown}
+          if(result.code!==0||client.currentSession!==sid)throw new ApiError('invalid','安装结果不明确，请勿重复执行')
+          const after=await this.inventory()
+          if(after.rows.find(r=>r.name===name)?.version!==version)throw new ApiError('invalid','原生安装版本未核对，请检查软件清单')
+          return after
+        }finally{clearTimeout(timer)}
+      })
     },
     async execute(action:PackageAction,name?:OptionalTool){
       const command=packageCommand(action,name)
