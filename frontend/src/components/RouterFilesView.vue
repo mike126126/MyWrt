@@ -43,6 +43,18 @@ function open(e:RouterFile){
     if(!c.signal.aborted&&auth.canManage)preview.value={name:e.name,text}
   })
 }
+async function downloadFile(e:RouterFile){
+  await work(async c=>{
+    const blob=await api.files.downloadFile(path.value+'/'+e.name,c.signal)
+    if(c.signal.aborted||!auth.canManage||!active)return
+    const url=URL.createObjectURL(blob)
+    try{
+      const a=document.createElement('a');a.href=url;a.download=e.name
+      document.body.appendChild(a);a.click();a.remove()
+      message.value='已发起文件下载，请检查下载目录。'
+    }finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  })
+}
 async function download(){
   await work(async c=>{
     const timer=setTimeout(()=>c.abort(),90000)
@@ -68,7 +80,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
     <p v-if="error" class="banner error" role="alert">{{ error }}</p>
     <p v-if="message" class="banner" role="status">{{ message }}</p>
     <template v-if="mode==='harbor'">
-      <p class="sub">Harbor · 原生 ACL 只读浏览。限制目录，不跟随符号链接；最多预览 64 KiB UTF-8 文件，配置目录不预览内容。</p>
+      <p class="sub">Harbor · 原生 ACL 只读浏览。限制目录，不跟随符号链接；最多预览 64 KiB UTF-8 文件，配置目录不预览内容。挂载存储支持 64 KiB 以内普通文件下载。</p>
       <select v-model="root" aria-label="文件管理根目录" :disabled="busy" @change="changeRoot">
         <option v-for="r in FILE_ROOTS" :key="r.path" :value="r.path">{{ r.label }}</option>
       </select>
@@ -78,6 +90,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
       <div v-for="e in filtered" :key="e.name" class="entry row between">
         <button class="link" :disabled="busy||(e.type!=='directory'&&(e.type!=='file'||path.startsWith('/etc/config')||e.size===null||e.size>65536))" @click="open(e)">{{ e.type==='directory'?'目录 · ':'' }}{{ e.name }}</button>
         <small>{{ e.type==='file'?formatBytes(e.size):e.type }}</small>
+        <button v-if="(path==='/mnt'||path.startsWith('/mnt/'))&&e.type==='file'&&e.size!==null&&e.size<=65536" class="link" :disabled="busy" @click="downloadFile(e)">下载</button>
       </div>
       <div v-if="preview" class="entry">
         <div class="row between"><b>{{ preview.name }}</b><button class="link" @click="preview=null">关闭预览</button></div>

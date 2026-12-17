@@ -13,6 +13,7 @@ export type FeatureMode =
   | 'panel'
   | 'accounting'
   | 'files'
+  | 'diagnostics'
   | 'configuration'
   | 'reservation'
   | 'traffic'
@@ -166,10 +167,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     ['fastnat', 'FastNAT 加速', '转发加速状态与配置', 'planned-write', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
   buildGroup(2, '网络工具', 13, 3, [
-    ['check', '网络检测', '检查网关、外网与 DNS 解析', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['ping', 'Ping', '检查目标可达性和延迟', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['trace', 'Traceroute', '查看经过的路由节点', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
-    ['lookup', 'DNS 查询', '查看域名解析结果', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
+    ['check', '网络检测', '检查网关、外网与 DNS 解析', 'diagnostics', 'available'],
+    ['ping', 'Ping', '检查目标可达性和延迟', 'diagnostics', 'available'],
+    ['trace', 'Traceroute', '查看经过的路由节点', 'diagnostics', 'available'],
+    ['lookup', 'DNS 查询', '查看域名解析结果', 'diagnostics', 'available'],
     ['speed', '网络测速', '测试上下行速度与延迟', 'planned-readonly', 'not-implemented', 'v0.1.0-alpha.4'],
   ]),
   buildGroup(3, '应用中心', 3, 0, [

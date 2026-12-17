@@ -4,6 +4,7 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add native ACL-constrained Ping, Traceroute, DNS diagnostics and bounded mounted-storage file downloads.
 - Add dedicated local dnsmasq IPv4 domain records, NTP server editing and native init enable-state listing.
 
 - Guard local package/PWA updates against unresolved UCI transactions and restore default DHCP WAN DNS via exact option deletion.

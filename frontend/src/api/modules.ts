@@ -5,6 +5,7 @@ import { createNetworkConfigApi } from './network-config'
 import { createAccountingApi } from './accounting'
 import { createFilesApi } from './router-files'
 import { createLocalSettingsApi } from './local-settings'
+import { createProbeApi } from './probes'
 import type { ApiClient } from './client'
 import {
   computeCpuPercent,
@@ -517,6 +518,7 @@ export function createApiModules(client: ApiClient) {
     applications,
     packages,
     diagnostics,
+    probes: createProbeApi(client),
     telemetry,
     updates,
   }

@@ -51,6 +51,20 @@ export function createFilesApi(client:ApiClient){
         return value
       }catch{throw new ApiError('invalid','当前文件不是受支持的 UTF-8 文本')}
     },
+    async downloadFile(path:string,signal?:AbortSignal){
+      // Download only from mounted storage; system/config/static asset content
+      // is not part of Harbor's downloadable scope.
+      if(!path.startsWith('/mnt/'))throw new ApiError('permission','仅支持挂载存储中的普通文件下载')
+      const sid=client.currentSession
+      const s=await checkPath(path,'file',signal)
+      if(typeof s.size!=='number'||!Number.isSafeInteger(s.size)||s.size<0||s.size>65536)throw new ApiError('invalid','仅支持 64 KiB 以内普通文件下载')
+      const r=await client.callRead<{data?:unknown}>('file','read',{path,base64:true},{signal})
+      if(typeof r.data!=='string'||r.data.length>90000||client.currentSession!==sid||signal?.aborted)throw new ApiError('invalid','文件读取结果无效')
+      let bytes:Uint8Array<ArrayBuffer>
+      try{bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))}catch{throw new ApiError('invalid','文件编码无效')}
+      if(bytes.length!==s.size)throw new ApiError('invalid','文件大小变化，请重新读取目录')
+      return new Blob([bytes],{type:'application/octet-stream'})
+    },
     async backupAllowed(){return client.mode==='router'&&client.isAuthenticated&&await client.checkAccess('cgi-io','backup','read')},
     async downloadBackup(signal?:AbortSignal){
       const session=client.currentSession

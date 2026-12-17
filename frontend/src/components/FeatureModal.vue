@@ -9,6 +9,7 @@ import HostAccountingView from './HostAccountingView.vue'
 import RouterFilesView from './RouterFilesView.vue'
 import ApplicationDetailsView from './ApplicationDetailsView.vue'
 import LocalSettingsView from './LocalSettingsView.vue'
+import NetworkProbeView from './NetworkProbeView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -272,6 +273,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 
         <HostAccountingView v-else-if="activeFeature.id === 'ranking' || activeFeature.id === 'peruser'" :key="activeFeature.id" :mode="activeFeature.id" />
         <RouterFilesView v-else-if="activeFeature.id === 'harbor' || activeFeature.id === 'backup'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <NetworkProbeView v-else-if="activeFeature.id === 'check' || activeFeature.id === 'ping' || activeFeature.id === 'trace' || activeFeature.id === 'lookup'" :key="activeFeature.id" :mode="activeFeature.id" />
         <LocalSettingsView v-else-if="activeFeature.id === 'time' || activeFeature.id === 'services'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
         <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
