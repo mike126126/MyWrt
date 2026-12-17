@@ -494,6 +494,7 @@ test('PWA update keeps the old shell on failed precache and stages a verified re
     // Explicitly activate the verified worker; the actual app defers activation
     // until the user requests it or all controlled windows have closed.
     await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;reg.waiting?.postMessage({type:'SKIP_WAITING'})})
-    await expect.poll(()=>page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))).toEqual(['mywrt-static-fffffffffffffff2'])
+    // Controller activation may reload the page; retry across that navigation.
+    await expect.poll(async()=>{try{return await page.evaluate(async()=> (await caches.keys()).filter(k=>k.startsWith('mywrt-static-')))}catch{return []}}).toEqual(['mywrt-static-fffffffffffffff2'])
   }finally{await context.setOffline(false);workerRevision='';failPrecache=false}
 })

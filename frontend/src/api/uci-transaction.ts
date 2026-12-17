@@ -56,7 +56,7 @@ export function exactDeltas(raw: unknown, config: string, expected: UciDelta[]):
 }
 export function exactBatch(raw:unknown,edits:readonly UciBatchEdit[]):boolean{
   const all=uciChanges(raw),expected:Record<string,UciDelta[]>={}
-  for(const e of edits){const ds=expected[e.config]??=[];for(const [k,v] of Object.entries(e.values))ds.push(['set',e.section,k,v])}
+  for(const e of edits){const ds=(expected[e.config]??=[]);for(const [k,v] of Object.entries(e.values))ds.push(['set',e.section,k,v])}
   if(Object.entries(all).some(([k,v])=>v.length&&!Object.hasOwn(expected,k)))return false
   return Object.entries(expected).every(([k,v])=>exactDeltas({changes:{[k]:all[k]??[]}},k,v))
 }

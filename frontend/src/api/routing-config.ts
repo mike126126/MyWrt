@@ -140,7 +140,8 @@ export function createRoutingApi(client:ApiClient,tx:UciTransaction){
     const unresolved=dependencies.filter(p=>!mappedSections.has(p))
     if(unresolved.length||reservations!==reservationsRows.filter(r=>mappedSections.has('dhcp/'+r.section)).length||routes)blockers.push('存在未知静态保留、路由或旧子网配置引用，不能自动迁移')
     if(edits.length>63)blockers.push('依赖迁移条目超出安全上限')
-    if(!validPool(next,Number(x.pool.start),Number(x.pool.limit),[...mapped.values()]))blockers.push('目标 DHCP 地址池与迁移保留冲突')
+    // Static reservations may be outside the dynamic pool; mapping already
+    // rejects gateway, network, broadcast and duplicate reservation addresses.
     const pkg=await client.callRead<{packages?:{name?:string}[]}>('mywrt','packages')
     if(!Array.isArray(pkg.packages)||pkg.packages.some(p=>typeof p.name==='string'&&/^(nikki|mihomo|tailscale|fwx|open-app-filter|luci-app-(nikki|tailscale|oaf|fwx|openclash|passwall|sing-box))/.test(p.name)))blockers.push('存在网络代理、VPN 或行为管理插件，需原生迁移并核对依赖')
     const host=typeof location==='undefined'?'':location.hostname

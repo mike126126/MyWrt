@@ -75,11 +75,57 @@ section() {
 	if command -v ubus >/dev/null 2>&1; then
 		ubus list 2>/dev/null | sort || true
 		printf '\nKey signatures:\n'
-		for obj in system network.interface network.device luci-rpc luci session mywrt; do
+		for obj in system network.interface network.device luci-rpc luci session mywrt mywrt.isolation fwx luci.nikki; do
 			if ubus list "$obj" >/dev/null 2>&1; then
 				printf '\n--- ubus -v list %s ---\n' "$obj"
 				ubus -v list "$obj" 2>/dev/null || true
 			fi
+		done
+	fi
+
+	section "5b. Detected Exam Plugin RPC Signatures (No Calls)"
+	if command -v ubus >/dev/null 2>&1; then
+		ubus list 2>/dev/null | grep -Ei '^[a-zA-Z0-9_.-]*(exam|quiz|question)[a-zA-Z0-9_.-]*
+	find /etc/config -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
+
+	section "7. LuCI Menu & Plugin Type (JS vs Lua)"
+	printf 'JS menu.d entries:\n'
+	find /usr/share/luci/menu.d -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
+	printf '\nLegacy Lua controllers:\n'
+	find /usr/lib/lua/luci/controller -type f 2>/dev/null | sort || true
+
+	section "8. rpcd ACL & ucode Plugin Directory Listing"
+	printf 'rpcd acl.d:\n'
+	find /usr/share/rpcd/acl.d -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
+	printf '\nrpcd ucode:\n'
+	find /usr/share/rpcd/ucode -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | sort || true
+
+	section "9. Third-Party Applications Discovery"
+	if command -v apk >/dev/null 2>&1; then
+		apk list --installed 2>/dev/null | grep -iE '(nikki|appfilter|oaf|tailscale|fwx|adguard|ddns|wol|harbor|mywrt)' | sort || true
+	elif command -v opkg >/dev/null 2>&1; then
+		opkg list-installed 2>/dev/null | grep -iE '(nikki|appfilter|oaf|tailscale|fwx|adguard|ddns|wol|harbor|mywrt)' | sort || true
+	fi
+
+	section "10. Network Interfaces, Wi-Fi Hardware & Firewall Type"
+	if command -v ip >/dev/null 2>&1; then
+		ip -o link show 2>/dev/null | awk -F': ' '{print $1": "$2}' || true
+	fi
+	printf 'Wi-Fi PHYs (/sys/class/ieee80211): %s\n' "$(find /sys/class/ieee80211 -maxdepth 1 -mindepth 1 -exec basename {} \; 2>/dev/null | tr '\n' ' ' || echo none)"
+	if command -v nft >/dev/null 2>&1; then
+		printf 'Firewall backend: nftables (fw4)\n'
+	elif command -v iptables >/dev/null 2>&1; then
+		printf 'Firewall backend: iptables (fw3)\n'
+	else
+		printf 'Firewall backend: unknown\n'
+	fi
+} | redact > "${OUT_FILE}"
+
+chmod 600 "${OUT_FILE}" 2>/dev/null || true
+printf 'Sanitized diagnostic report saved to: %s\n' "${OUT_FILE}"
+printf 'Please review the file before sharing it.\n'
+ | head -n 30 | while IFS= read -r obj; do
+			ubus -v list "$obj" 2>/dev/null || true
 		done
 	fi
 
