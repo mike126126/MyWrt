@@ -8,6 +8,7 @@ import NetworkConfigView from './NetworkConfigView.vue'
 import HostAccountingView from './HostAccountingView.vue'
 import RouterFilesView from './RouterFilesView.vue'
 import ApplicationDetailsView from './ApplicationDetailsView.vue'
+import LocalSettingsView from './LocalSettingsView.vue'
 import { formatConnectionType } from '@/api/parsers'
 import { FEATURE_BY_ID, FEATURE_GROUPS } from '@/features/catalog'
 import { nativeFeaturePath, pluginFeaturePath } from '@/features/native-compat'
@@ -271,6 +272,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 
         <HostAccountingView v-else-if="activeFeature.id === 'ranking' || activeFeature.id === 'peruser'" :key="activeFeature.id" :mode="activeFeature.id" />
         <RouterFilesView v-else-if="activeFeature.id === 'harbor' || activeFeature.id === 'backup'" :key="activeFeature.id" :mode="activeFeature.id" />
+        <LocalSettingsView v-else-if="activeFeature.id === 'time' || activeFeature.id === 'services'" :key="activeFeature.id" :mode="activeFeature.id" />
         <ReservationView v-else-if="activeFeature.mode === 'reservation'" />
         <NetworkConfigView v-else-if="activeFeature.id === 'black' || activeFeature.id === 'mac' || activeFeature.id === 'hostname' || activeFeature.id === 'ports'" :key="activeFeature.id" :mode="activeFeature.id" />
 
@@ -341,7 +343,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
           <div class="banner" style="margin-top: 12px">
             <span>地址池仍由原生管理；下方支持 LAN DHCP 租期配置。</span>
           </div>
-          <NetworkConfigView mode="dhcp" />
+          <div class="entry"><NetworkConfigView mode="dhcp" /></div>
+          <div class="entry"><LocalSettingsView mode="domains" /></div>
         </template>
 
         <!-- Wireless readonly -->

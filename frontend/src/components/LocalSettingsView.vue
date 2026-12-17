@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import {computed,onMounted,onBeforeUnmount,ref} from 'vue'
+import {api} from '@/api'
+import {useAuthStore} from '@/stores/auth'
+import {ApiError,describeError} from '@/api/errors'
+const props=defineProps<{mode:'domains'|'time'|'services'}>()
+const auth=useAuthStore()
+const dns=ref<Awaited<ReturnType<typeof api.localSettings.domains>>|null>(null)
+const ntp=ref<Awaited<ReturnType<typeof api.localSettings.ntp>>|null>(null)
+const services=ref<Awaited<ReturnType<typeof api.localSettings.services>>>([])
+const name=ref(''),ip=ref(''),servers=ref(''),search=ref('')
+const busy=ref(false),error=ref(''),message=ref('')
+const pending=ref(api.transaction.currentPending()),now=ref(Date.now())
+const seconds=computed(()=>Math.max(0,Math.ceil(((pending.value?.deadline??0)-now.value)/1000)))
+const shown=computed(()=>services.value.filter(s=>s.name.toLowerCase().includes(search.value.toLowerCase())))
+let active=true
+let timer:ReturnType<typeof setInterval>|undefined
+async function refresh(){
+  if(!active||!auth.canManage||auth.isMockMode||busy.value)return
+  busy.value=true;error.value=''
+  try {
+    if(props.mode==='domains'){const v=await api.localSettings.domains();if(active&&auth.canManage)dns.value=v}
+    else if(props.mode==='time'){const v=await api.localSettings.ntp();if(active&&auth.canManage){ntp.value=v;servers.value=v.servers.join('\n')}}
+    else {const v=await api.localSettings.services();if(active&&auth.canManage)services.value=v}
+  }catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
+  finally{if(active)busy.value=false}
+}
+async function perform(fn:()=>Promise<unknown>,msg:string){
+  if(!active||busy.value||!auth.canManage||auth.isMockMode)return
+  busy.value=true;error.value='';message.value=''
+  try{await fn();if(active)message.value=msg}
+  catch(e){if(active)error.value=e instanceof ApiError?e.message:describeError(e)}
+  finally{if(active){busy.value=false;pending.value=api.transaction.currentPending();now.value=Date.now();if(!pending.value&&!error.value)await refresh()}}
+}
+onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();pending.value=api.transaction.currentPending()},1000)})
+onBeforeUnmount(()=>{active=false;if(timer)clearInterval(timer);dns.value=null;ntp.value=null;services.value=[]})
+</script>
+<template>
+  <p v-if="auth.isMockMode" class="sub">仅在真实路由器模式开放。</p>
+  <template v-else-if="auth.canManage">
+    <p v-if="error" class="banner error" role="alert">{{ error }}</p>
+    <p v-if="message" class="banner" role="status">{{ message }}</p>
+    <div v-if="pending" class="entry">
+      <b>{{ pending.label }}</b>
+      <p>临时配置，剩余确认时间约 {{ seconds }} 秒。未确认由原生 rpcd 尝试回滚，请勿重启。</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="primary" :disabled="busy||seconds===0" @click="perform(()=>api.transaction.finish(true),'路由器已确认保留')">确认保留</button>
+        <button class="pill" :disabled="busy||seconds===0" @click="perform(()=>api.transaction.finish(false),'路由器已返回回滚成功')">立即回滚</button>
+        <button v-if="seconds===0" class="pill" :disabled="busy||now<pending.recoverAfter" @click="perform(()=>api.transaction.cleanup(),'已清理本次暂存')">清理暂存</button>
+      </div>
+    </div>
+    <template v-else>
+      <button class="link" :disabled="busy" @click="refresh">{{ busy?'读取中…':'重新读取' }}</button>
+      <template v-if="mode==='domains'&&dns">
+        <h3>局域网自定义 DNS</h3>
+        <p class="sub">写入原生 dnsmasq domain 记录（IPv4）。Nikki、DoH 或其他 DNS 接管可能绕过此记录，需在对应插件中另行核对；不自动改动插件配置。</p>
+        <div v-for="r in dns.entries" :key="r.section" class="entry">
+          <b>{{ r.name||'未知域名' }}</b><div>{{ r.ip||'其他记录格式' }}</div>
+          <button v-if="r.managed" class="pill" :disabled="busy||!dns.supported||!dns.canWrite" @click="perform(()=>api.localSettings.removeDomain(r.section,r.name,r.ip),'临时移除，核对后确认')">临时移除</button>
+          <small v-else>原生记录（只读）</small>
+        </div>
+        <p v-if="!dns.entries.length" class="sub">暂无 domain 记录。</p>
+        <template v-if="dns.supported&&dns.canWrite">
+          <label>完整域名<input v-model="name" placeholder="nas.example.com" :disabled="busy"></label>
+          <label>IPv4 地址<input v-model="ip" placeholder="192.168.88.10" :disabled="busy"></label>
+          <button class="primary" :disabled="busy||!name.trim()||!ip.trim()" @click="perform(()=>api.localSettings.addDomain(name,ip.trim()),'临时应用，核对解析结果后确认')">临时添加解析</button>
+        </template>
+        <p v-else class="sub">多实例或非标准配置、无写权限时只读。</p>
+      </template>
+      <template v-else-if="mode==='time'&&ntp">
+        <div class="row between line"><small>路由器时间（转换为浏览器时区）</small><span>{{ ntp.timestamp?new Date(ntp.timestamp*1000).toLocaleString():'未知' }}</span></div>
+        <div class="row between line"><small>NTP 客户端配置</small><span>{{ ntp.enabled===null?'未知':ntp.enabled?'启用':'关闭' }}</span></div>
+        <p class="sub">只更换现有 NTP 的服务器列表，不修改系统时间、时区或 NTP 服务开关。</p>
+        <label>服务器（每行一个）<textarea v-model="servers" rows="5" :disabled="busy||!ntp.supported||!ntp.canWrite" /></label>
+        <button class="primary" :disabled="busy||!ntp.supported||!ntp.canWrite||!servers.trim()" @click="perform(()=>api.localSettings.setNtp(servers),'临时应用，核对后确认')">临时保存 NTP</button>
+      </template>
+      <template v-else-if="mode==='services'">
+        <p class="sub">开机自启取自 LuCI init_enabled，不等同于当前运行。启停及自启修改仍由原生页面管理。</p>
+        <input v-model="search" type="search" placeholder="搜索启动项" aria-label="搜索启动项">
+        <div v-for="s in shown" :key="s.name" class="row between line"><span>{{ s.name }}</span><small>{{ s.enabled===null?'未知':s.enabled?'已启用':'未启用' }} · 顺序 {{ s.index }}</small></div>
+        <p v-if="!busy&&!shown.length" class="sub">没有匹配的启动项。</p>
+      </template>
+    </template>
+  </template>
+</template>

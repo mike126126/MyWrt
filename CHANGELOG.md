@@ -4,6 +4,8 @@ All notable changes to MyWrt are documented in this file.
 
 ## [0.1.0-alpha.1-test.8] - development, not released
 
+- Add dedicated local dnsmasq IPv4 domain records, NTP server editing and native init enable-state listing.
+
 - Guard local package/PWA updates against unresolved UCI transactions and restore default DHCP WAN DNS via exact option deletion.
 - Add guarded DHCP pool range editing and dedicated single-port IPv4 DNAT with existing lease/zone/port checks and explicit exposure confirmation.
 - Add optional vnStat hourly/daily history, nlbwmon per-host accounting, restricted native-ACL Harbor file browser and native CGI backup download. Missing accounting providers are explicit; configuration restore remains a native compatibility workflow.

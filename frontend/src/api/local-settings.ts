@@ -1,0 +1,100 @@
+import type { ApiClient } from './client'
+import { ApiError } from './errors'
+import { configPermissions, exactDeltas, uciValues, type UciSection, type UciTransaction } from './uci-transaction'
+import { ipv4Dns } from './network-config'
+
+export function validHost(value:string):boolean {
+  return value.length<=253 && value.split('.').every(label=>/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label))
+}
+export function canonicalDomain(value:string):string {
+  const name=value.trim().toLowerCase().replace(/\.$/,'')
+  if(!validHost(name)||!name.includes('.')||/^[0-9.]+$/.test(name))throw new ApiError('invalid','请输入合法的完整域名，不含通配符、协议或路径')
+  return name
+}
+export function ntpServers(value:string):string[] {
+  const servers=[...new Set(value.split(/[\s,]+/).filter(Boolean).map(s=>s.toLowerCase()))]
+  if(!servers.length||servers.length>8||servers.some(s=>!validHost(s)||(/^[0-9.]+$/.test(s)&&!ipv4Dns(s))))throw new ApiError('invalid','请输入 1–8 个有效服务器域名或 IPv4 地址')
+  return servers
+}
+const own=(o:object,k:string)=>Object.hasOwn(o,k)
+const keys=(s:UciSection)=>Object.keys(s).filter(k=>!k.startsWith('.')).sort().join(',')
+const sectionId=(s:string)=>/^mywrt_domain_[0-9a-f]{16}$/.test(s)
+function domainRow(section:string,s:UciSection){
+  const name=typeof s.name==='string'?s.name:''
+  const ip=typeof s.ip==='string'?s.ip:''
+  return {section,name,ip,managed:sectionId(section)&&s['.type']==='domain'&&keys(s)==='ip,name'&&!!name&&ipv4Dns(ip)}
+}
+function standardDns(sections:Record<string,UciSection>):boolean{
+  return Object.values(sections).filter(s=>s['.type']==='dnsmasq').length===1
+}
+export function hasDomainConflict(sections:Record<string,UciSection>,name:string):boolean {
+  const norm=(v:string)=>v.toLowerCase().replace(/\.$/,'')
+  return Object.values(sections).some(s=>{
+    if(!['domain','host','cname'].includes(String(s['.type'])))return false
+    const raw=s['.type']==='cname'?s.cname:s.name
+    const names=Array.isArray(raw)?raw:typeof raw==='string'?raw.split(/\s+/):[]
+    return names.some(v=>typeof v==='string'&&norm(v)===name)
+  })
+}
+export function createLocalSettingsApi(client:ApiClient,tx:UciTransaction){
+  const read=async(config:string)=>uciValues(await client.callRead('uci','get',{config}))
+  async function domains(){
+    const all=await read('dhcp')
+    return {supported:standardDns(all),canWrite:await configPermissions(client,'dhcp',['add','delete']),
+      entries:Object.entries(all).filter(([,s])=>s['.type']==='domain').map(([k,s])=>domainRow(k,s))}
+  }
+  async function addDomain(input:string,ip:string){
+    return tx.run(async()=>{
+      const name=canonicalDomain(input)
+      if(!ipv4Dns(ip))throw new ApiError('invalid','请输入有效 IPv4 地址')
+      const all=await read('dhcp')
+      if(!standardDns(all))throw new ApiError('unsupported','仅支持单实例 dnsmasq 配置')
+      if(hasDomainConflict(all,name))throw new ApiError('invalid','域名已存在于本地 DNS 配置')
+      const section='mywrt_domain_'+Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('')
+      if(own(all,section))throw new ApiError('invalid','目标配置已存在')
+      const values={name,ip}
+      return {config:'dhcp',method:'add',args:{type:'domain',name:section,values},label:'本地 DNS '+name+' → '+ip,
+        matches:raw=>['set','add'].some(cmd=>exactDeltas(raw,'dhcp',[[cmd,section,'domain'],['set',section,'name',name],['set',section,'ip',ip]])),
+        verify:rows=>!!rows[section]&&domainRow(section,rows[section]!).managed&&rows[section]!.name===name&&rows[section]!.ip===ip}
+    })
+  }
+  async function removeDomain(section:string,name:string,ip:string){
+    return tx.run(async()=>{
+      const all=await read('dhcp'),row=all[section]
+      if(!standardDns(all)||!row||!domainRow(section,row).managed||row.name!==name||row.ip!==ip)throw new ApiError('invalid','仅能删除未被修改的 MyWrt 本地 DNS 记录')
+      return {config:'dhcp',method:'delete',args:{section},label:'移除本地 DNS '+name,
+        matches:raw=>exactDeltas(raw,'dhcp',[['remove',section]]),verify:rows=>!own(rows,section)}
+    })
+  }
+  async function ntp(){
+    const all=await read('system'),s=all.ntp
+    const now=await client.callRead<{result?:unknown}>('luci','getUnixtime')
+    const servers=Array.isArray(s?.server)?s.server.filter((v):v is string=>typeof v==='string'):[]
+    return {supported:s?.['.type']==='timeserver',enabled:s?.['.type']==='timeserver'?s.enabled!=='0':null,servers,
+      timestamp:typeof now.result==='number'&&Number.isSafeInteger(now.result)&&now.result>0?now.result:null,
+      canWrite:await configPermissions(client,'system',['set'])}
+  }
+  async function setNtp(value:string){
+    return tx.run(async()=>{
+      const servers=ntpServers(value),all=await read('system'),s=all.ntp
+      if(s?.['.type']!=='timeserver'||(own(s,'server')&&!Array.isArray(s.server)))throw new ApiError('unsupported','非标准 NTP 配置，不覆盖')
+      if(JSON.stringify(s.server)===JSON.stringify(servers))throw new ApiError('invalid','服务器没有变化')
+      const expected:unknown[][]=[]
+      if(own(s,'server'))expected.push(['remove','ntp','server'])
+      for(const v of servers)expected.push(['list-add','ntp','server',v])
+      return {config:'system',method:'set',args:{section:'ntp',values:{server:servers}},label:'NTP 时间服务器',
+        matches:raw=>exactDeltas(raw,'system',expected),
+        verify:rows=>rows.ntp?.['.type']==='timeserver'&&JSON.stringify(rows.ntp.server)===JSON.stringify(servers)}
+    })
+  }
+  async function services(){
+    const raw=await client.callRead<Record<string,unknown>>('luci','getInitList')
+    if(!raw||typeof raw!=='object'||raw.error)throw new ApiError('unsupported','无法读取原生启动项')
+    return Object.entries(raw).flatMap(([name,value])=>{
+      if(!/^[A-Za-z0-9_.-]{1,64}$/.test(name)||!value||typeof value!=='object')return []
+      const v=value as {enabled?:unknown;index?:unknown;stop?:unknown}
+      return [{name,enabled:typeof v.enabled==='boolean'?v.enabled:null,index:typeof v.index==='number'||typeof v.index==='string'?String(v.index):'—'}]
+    }).sort((a,b)=>a.name.localeCompare(b.name))
+  }
+  return {domains,addDomain,removeDomain,ntp,setNtp,services}
+}

@@ -322,3 +322,26 @@ done
 calluci changes '{}' | python3 -c 'import json,sys;assert not json.load(sys.stdin)["changes"]'
 ! grep -q mywrt_ "$fixture/config/firewall"
 echo 'Pinned real rpcd: DNS list replacement/removal, DHCP range/lease and firewall rule/redirect deltas with rollback: PASS'
+
+# DNS host records and NTP lists: exact real UCI changes, never touch host config.
+cat >> "$fixture/config/dhcp" <<'EOF'
+config dnsmasq 'main_dns'
+EOF
+cat > "$fixture/config/system" <<'EOF'
+config timeserver 'ntp'
+	list server '0.openwrt.pool.ntp.org'
+	option enabled '1'
+EOF
+sid="$(newsession)"
+"$ub" -s "$socket" call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"dhcp\",\"read\"],[\"dhcp\",\"write\"],[\"system\",\"read\"],[\"system\",\"write\"]]}"
+calluci add '{"config":"dhcp","type":"domain","name":"mywrt_domain_0000000000000001","values":{"name":"nas.example.com","ip":"192.168.88.10"}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; d=v["dhcp"]; n="mywrt_domain_0000000000000001"; assert set(v)=={"dhcp"} and len(d)==3 and (["set",n,"domain"] in d or ["add",n,"domain"] in d) and ["set",n,"name","nas.example.com"] in d and ["set",n,"ip","192.168.88.10"] in d,v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci rollback '{}'
+calluci revert '{"config":"dhcp"}'
+calluci set '{"config":"system","section":"ntp","values":{"server":["time.example.com","192.168.88.10"]}}'
+calluci changes '{}' | python3 -c 'import json,sys; v=json.load(sys.stdin)["changes"]; assert v=={"system":[["remove","ntp","server"],["list-add","ntp","server","time.example.com"],["list-add","ntp","server","192.168.88.10"]]},v'
+calluci apply '{"rollback":true,"timeout":10}'
+calluci rollback '{}'
+calluci revert '{"config":"system"}'
+echo 'Pinned real rpcd: local DNS and NTP delta and rollback: PASS'
