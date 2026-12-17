@@ -24,8 +24,8 @@ EOF
 CMD="${1:-help}"
 shift || true
 
-# Fixed-function firewall4 snippet generator. No arbitrary paths or commands.
-# Generated files are inert until an explicit native UCI include is applied.
+# Fixed-function firewall4 snippet generator. Generated files are inert
+# until an explicit native UCI include is applied.
 isolation_available() {
 	command -v fw4 >/dev/null 2>&1 && command -v nft >/dev/null 2>&1 &&
 		nft list table inet fw4 >/dev/null 2>&1
@@ -43,171 +43,11 @@ isolation_command() {
 	[ "$#" -eq 3 ] || iso_fail
 	mac="$(printf '%s' "$2" | tr 'A-F' 'a-f')"
 	device="$3"
-	printf '%s\n' "$mac" | grep -Eq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}
-	version)
-		"${UPDATER}" status | awk -F'"' '/"current_version"|"apk_version"|"git_commit"|"channel"/ {print $2 ": " $4}'
-		;;
-	status)
-		"${UPDATER}" status
-		;;
-	check-update)
-		ch=""
-		ver=""
-		while [ $# -gt 0 ]; do
-			case "$1" in
-				--channel) ch="$2"; shift 2 ;;
-				--version) ver="$2"; shift 2 ;;
-				*) shift ;;
-			esac
-		done
-		"${UPDATER}" check "${ch}" "${ver}"
-		;;
-	update|repair)
-		ch=""
-		ver=""
-		src=""
-		allow_same=0
-		[ "${CMD}" = "repair" ] && allow_same=1
-		while [ $# -gt 0 ]; do
-			case "$1" in
-				--channel) ch="$2"; shift 2 ;;
-				--version) ver="$2"; shift 2 ;;
-				--source) src="$2"; shift 2 ;;
-				*) shift ;;
-			esac
-		done
-		"${UPDATER}" run-sync "${ch}" "${ver}" "${src}" "${allow_same}"
-		"${UPDATER}" progress
-		;;
-	rollback)
-		"${UPDATER}" rollback
-		;;
-	uninstall)
-		printf '==> Uninstalling MyWrt (preserving native LuCI, SSH, and network configs)...\n'
-		HAS_UI=0; HAS_CORE=0
-		apk info -e luci-theme-mywrt >/dev/null 2>&1 && HAS_UI=1
-		apk info -e mywrt-core >/dev/null 2>&1 && HAS_CORE=1
-		if [ "${HAS_UI}" = "0" ] && [ "${HAS_CORE}" = "0" ]; then
-			printf 'MyWrt is not installed.\n'
-			exit 0
-		fi
-		PKGS=""
-		[ "${HAS_UI}" = "1" ] && PKGS="${PKGS} luci-theme-mywrt"
-		[ "${HAS_CORE}" = "1" ] && PKGS="${PKGS} mywrt-core"
-		if [ "${HAS_UI}" = 1 ] && [ -x /usr/libexec/mywrt/theme-register ]; then
-			/usr/libexec/mywrt/theme-register unregister
-		fi
-		# shellcheck disable=SC2086
-		apk del --no-network ${PKGS}
-		[ -x /etc/init.d/rpcd ] && (/etc/init.d/rpcd reload >/dev/null 2>&1 || true)
-		rmdir /www/mywrt 2>/dev/null || true
-		! apk info -e luci-theme-mywrt >/dev/null 2>&1
-		! apk info -e mywrt-core >/dev/null 2>&1
-		printf 'MyWrt uninstalled and verified successfully.\n'
-		;;
-	diagnostics)
-		OUT="${1:-/tmp/mywrt-router-diagnostics.txt}"
-		printf 'Collecting sanitized MyWrt status into %s...\n' "${OUT}"
-		{
-			printf 'MyWrt CLI Diagnostics (%s)\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-			"${UPDATER}" status || true
-			printf '\n--- ubus list mywrt ---\n'
-			ubus list mywrt 2>/dev/null || echo 'not registered'
-			printf '\n--- apk info mywrt ---\n'
-			apk list --installed 2>/dev/null | grep -E '^(mywrt|luci-theme-mywrt)' || true
-		} > "${OUT}"
-		chmod 600 "${OUT}" 2>/dev/null || true
-		printf 'Saved to %s\n' "${OUT}"
-		;;
-	*)
-		usage
-		;;
-esac
- || iso_fail
-	[ "$mac" != 00:00:00:00:00:00 ] || iso_fail
-	printf '%s\n' "$device" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}
-	version)
-		"${UPDATER}" status | awk -F'"' '/"current_version"|"apk_version"|"git_commit"|"channel"/ {print $2 ": " $4}'
-		;;
-	status)
-		"${UPDATER}" status
-		;;
-	check-update)
-		ch=""
-		ver=""
-		while [ $# -gt 0 ]; do
-			case "$1" in
-				--channel) ch="$2"; shift 2 ;;
-				--version) ver="$2"; shift 2 ;;
-				*) shift ;;
-			esac
-		done
-		"${UPDATER}" check "${ch}" "${ver}"
-		;;
-	update|repair)
-		ch=""
-		ver=""
-		src=""
-		allow_same=0
-		[ "${CMD}" = "repair" ] && allow_same=1
-		while [ $# -gt 0 ]; do
-			case "$1" in
-				--channel) ch="$2"; shift 2 ;;
-				--version) ver="$2"; shift 2 ;;
-				--source) src="$2"; shift 2 ;;
-				*) shift ;;
-			esac
-		done
-		"${UPDATER}" run-sync "${ch}" "${ver}" "${src}" "${allow_same}"
-		"${UPDATER}" progress
-		;;
-	rollback)
-		"${UPDATER}" rollback
-		;;
-	uninstall)
-		printf '==> Uninstalling MyWrt (preserving native LuCI, SSH, and network configs)...\n'
-		HAS_UI=0; HAS_CORE=0
-		apk info -e luci-theme-mywrt >/dev/null 2>&1 && HAS_UI=1
-		apk info -e mywrt-core >/dev/null 2>&1 && HAS_CORE=1
-		if [ "${HAS_UI}" = "0" ] && [ "${HAS_CORE}" = "0" ]; then
-			printf 'MyWrt is not installed.\n'
-			exit 0
-		fi
-		PKGS=""
-		[ "${HAS_UI}" = "1" ] && PKGS="${PKGS} luci-theme-mywrt"
-		[ "${HAS_CORE}" = "1" ] && PKGS="${PKGS} mywrt-core"
-		if [ "${HAS_UI}" = 1 ] && [ -x /usr/libexec/mywrt/theme-register ]; then
-			/usr/libexec/mywrt/theme-register unregister
-		fi
-		# shellcheck disable=SC2086
-		apk del --no-network ${PKGS}
-		[ -x /etc/init.d/rpcd ] && (/etc/init.d/rpcd reload >/dev/null 2>&1 || true)
-		rmdir /www/mywrt 2>/dev/null || true
-		! apk info -e luci-theme-mywrt >/dev/null 2>&1
-		! apk info -e mywrt-core >/dev/null 2>&1
-		printf 'MyWrt uninstalled and verified successfully.\n'
-		;;
-	diagnostics)
-		OUT="${1:-/tmp/mywrt-router-diagnostics.txt}"
-		printf 'Collecting sanitized MyWrt status into %s...\n' "${OUT}"
-		{
-			printf 'MyWrt CLI Diagnostics (%s)\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-			"${UPDATER}" status || true
-			printf '\n--- ubus list mywrt ---\n'
-			ubus list mywrt 2>/dev/null || echo 'not registered'
-			printf '\n--- apk info mywrt ---\n'
-			apk list --installed 2>/dev/null | grep -E '^(mywrt|luci-theme-mywrt)' || true
-		} > "${OUT}"
-		chmod 600 "${OUT}" 2>/dev/null || true
-		printf 'Saved to %s\n' "${OUT}"
-		;;
-	*)
-		usage
-		;;
-esac
- || iso_fail
-	case "$device$mac" in *'
+	case "$2$device" in *'
 '*) iso_fail;; esac
+	printf '%s\n' "$mac" | grep -Eq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' || iso_fail
+	[ "$mac" != 00:00:00:00:00:00 ] || iso_fail
+	printf '%s\n' "$device" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || iso_fail
 	id="$(printf '%s' "$mac" | tr -d ':')"
 	chain="mywrt_iso_$id"
 	dir=/etc/mywrt-isolation
@@ -224,7 +64,9 @@ esac
 		valid=false
 		present=false
 		rule_valid=false
-		if [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$file" ] && [ ! -L "$file" ] && render_isolation | cmp -s - "$file"; then valid=true; fi
+		if [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+			if render_isolation | cmp -s - "$file"; then valid=true; fi
+		fi
 		if nft list chain inet fw4 "$chain" >/dev/null 2>&1; then
 			present=true
 			if nft -nn -y list chain inet fw4 "$chain" 2>/dev/null | awk -v chain="$chain" -v device="$device" -v mac="$mac" '
