@@ -15,7 +15,8 @@ export function regularRootFile(s:Stat):boolean{
   return s.type==='file'&&s.uid===0&&typeof s.mode==='number'&&(s.mode&0o7022)===0&&
     typeof s.size==='number'&&Number.isSafeInteger(s.size)&&s.size>=0&&s.size<=LIMIT
 }
-const sameStat=(a:Stat,b:Stat)=>['type','uid','mode','size','inode','mtime','ctime'].every(k=>a[k as keyof Stat]===b[k as keyof Stat])
+const sameStat=(a:Stat,b:Stat)=>['inode','mtime','ctime'].every(k=>typeof a[k as keyof Stat]==='number'&&Number.isSafeInteger(a[k as keyof Stat]))&&
+  ['type','uid','mode','size','inode','mtime','ctime'].every(k=>a[k as keyof Stat]===b[k as keyof Stat])
 const encode=(bytes:Uint8Array)=>{if(bytes.length>LIMIT)throw new ApiError('invalid','文件超过 64 KiB');let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s)}
 const invalid=(m:string):never=>{throw new ApiError('invalid',m)}
 export function createHarborMutationApi(client:ApiClient,tx:UciTransaction){
@@ -139,7 +140,7 @@ export function createHarborMutationApi(client:ApiClient,tx:UciTransaction){
         const cmd=await executable(['/bin/mv','/usr/bin/mv'])
         same();await execute(cmd,['-n','-T','--',src,dest]);same()
         const next=await stat(dest)
-        if(!await missing(src)||next.inode!==old.inode||next.type!==old.type)invalid('无法确认重命名结果')
+        if(!await missing(src)||typeof old.inode!=='number'||next.inode!==old.inode||next.type!==old.type)invalid('无法确认重命名结果')
         return true
       })
     },

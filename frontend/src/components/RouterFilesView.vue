@@ -17,8 +17,8 @@ const archiveEntries=ref<BackupEntry[]>([])
 const restoreFile=ref<File|null>(null),restoreDigest=ref(''),restoreConfirmation=ref(''),restoreAck=ref(false),restoreError=ref('')
 function clearRestore(){restoreFile.value=null;restoreDigest.value='';restoreConfirmation.value='';restoreAck.value=false;restoreError.value=''}
 const mutable=ref(false),operation=ref<'upload'|'mkdir'|'edit'|'rename'|'remove'|null>(null)
-const target=ref(''),newName=ref(''),content=ref(''),original=ref(''),upload=ref<File|null>(null),ack=ref(false)
-function clearEditor(){operation.value=null;target.value='';newName.value='';content.value='';original.value='';upload.value=null;ack.value=false}
+const target=ref(''),newName=ref(''),content=ref(''),original=ref(''),upload=ref<File|null>(null),ack=ref(false),editReady=ref(false)
+function clearEditor(){operation.value=null;target.value='';newName.value='';content.value='';original.value='';upload.value=null;ack.value=false;editReady.value=false}
 watch(()=>auth.canManage,v=>{if(!v){ctrl?.abort();entries.value=[];preview.value=null;archiveEntries.value=[];mutable.value=false;clearEditor();clearRestore();busy.value=false}})
 async function inspectLocal(event:Event){
   const el=event.target as HTMLInputElement
@@ -77,7 +77,7 @@ function begin(op:'upload'|'mkdir'|'edit'|'rename'|'remove',e?:RouterFile){
   clearEditor();operation.value=op;target.value=e?.name??'';newName.value=e?.name??''
   if(op==='edit'&&e)void work(async c=>{
     const text=await api.files.preview(path.value+'/'+e.name,c.signal)
-    if(!c.signal.aborted&&auth.canManage){content.value=text;original.value=text}
+    if(!c.signal.aborted&&auth.canManage){content.value=text;original.value=text;editReady.value=true}
   })
 }
 function pickUpload(e:Event){
@@ -87,7 +87,7 @@ function pickUpload(e:Event){
   el.value=''
 }
 async function submit(){
-  if(!operation.value||!ack.value||!mutable.value)return
+  if(!operation.value||!ack.value||!mutable.value||(operation.value==='edit'&&!editReady.value))return
   const op=operation.value,dir=path.value
   await work(async c=>{
     if(op==='mkdir')await api.harbor.mkdir(dir,newName.value)
@@ -169,7 +169,7 @@ onBeforeUnmount(()=>{active=false;ctrl?.abort();entries.value=[];preview.value=n
         <textarea v-if="operation==='edit'" v-model="content" rows="8" :disabled="busy" aria-label="编辑文件文本" />
         <p class="sub">不会递归删除目录或覆盖同名新文件。编辑采用临时文件校验后替换，文件权限改为 0600；文件操作没有 UCI 自动回滚。请先备份且不要并发修改目录。异常可能留下 .mywrt-tmp 临时文件，需使用原生工具核对清理。</p>
         <label class="row"><input v-model="ack" type="checkbox" :disabled="busy">确认操作目标并了解风险</label>
-        <button class="primary" :disabled="busy||!ack||(operation==='upload'&&!upload)||(operation!=='remove'&&operation!=='edit'&&!newName)" @click="submit">确认执行</button>
+        <button class="primary" :disabled="busy||!ack||(operation==='upload'&&!upload)||(operation==='edit'&&!editReady)||(operation!=='remove'&&operation!=='edit'&&!newName)" @click="submit">确认执行</button>
         <button class="pill" :disabled="busy" @click="clearEditor">取消</button>
       </div>
       <div v-if="preview" class="entry">

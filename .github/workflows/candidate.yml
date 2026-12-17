@@ -1,0 +1,102 @@
+name: MyWrt Candidate Build
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/candidate-request.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mywrt-candidate
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Validate release request and derive package version
+        id: release
+        run: |
+          set -euo pipefail
+          TAG="$(head -n 1 .github/candidate-request.txt)"
+          export TAG
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os,re
+          tag=os.environ['TAG']
+          m=re.fullmatch(r'v(\d+\.\d+\.\d+)-(alpha)\.(\d+)-test\.(\d+)|v(\d+\.\d+\.\d+)-(beta)\.(\d+)',tag)
+          if not m: raise SystemExit('Invalid release tag')
+          base,stage,n,rel,bb,bs,bn=m.groups()
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              f.write(f"MYWRT_SEMVER={tag[1:]}\nMYWRT_PKG_VERSION={(base or bb)}_{(stage or bs)}{(n or bn)}\nMYWRT_PKG_RELEASE={rel or 1}\n")
+          PY
+      - name: Verify prototype baseline untouched
+        run: |
+          sha256sum -c <<'EOF'
+          0bbadf4b89e3ba2c9f10096df2a40155ebee41c41419efec5e10def80d28297d  prototype/v0.1/center.css
+          91c9eff2ea941672548be281ff0c4edff80eac8a5d138282370a2b97b065516b  prototype/v0.1/center.js
+          e032f641358d24870863887f4b3dccda2e51c9b4c7a0e8b8324d7a9d25334e5a  prototype/v0.1/index.html
+          8fc862669a3351288e88c4c5792e5706a692ab3adae90f6875ef72a52c252c2b  prototype/v0.1/navigation.css
+          1ea04c532e7ecb9e0b6b8da1aaac52e69f96897d6472cbb79d66e58c87e6f0c2  prototype/v0.1/navigation.js
+          54759064471e11b63c3bbf1de386135e7eac58fa40645b485b23c5cb262f750f  prototype/v0.1/README.md
+          EOF
+      - name: Check frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run test
+          npx playwright install --with-deps chromium
+          npm run build
+          npm run build:mock
+          npm run test:e2e
+      - name: Install SDK prerequisites
+        run: sudo apt-get update -q && sudo apt-get install -y -q zstd build-essential gawk gettext libncurses-dev xsltproc rsync unzip file zip python3-setuptools shellcheck
+      - name: Audit shell sources
+        run: |
+          shellcheck -x install.sh backend/bin/mywrt-updater backend/bin/mywrt scripts/build/build-packages.sh packages/luci-theme-mywrt/integration/root-response.sh packages/luci-theme-mywrt/root/www/cgi-bin/mywrt-root packages/luci-theme-mywrt/root/usr/libexec/mywrt/theme-register packages/luci-theme-mywrt/root/etc/uci-defaults/30-luci-theme-mywrt
+          sh -n install.sh
+          sh -n backend/bin/mywrt-updater
+          node scripts/tests/test-root-response.cjs
+          node scripts/tests/test-theme-contract.cjs
+      - name: Native uHTTPd and UCI root lifecycle test
+        run: |
+          sudo apt-get install -y -q cmake libjson-c-dev libcrypt-dev
+          bash scripts/tests/test-native-root.sh
+      - name: Download and verify OpenWrt SDK
+        run: |
+          mkdir -p /tmp/openwrt-sdk
+          cd /tmp/openwrt-sdk
+          BASE_URL=https://downloads.openwrt.org/releases/25.12.6/targets/rockchip/armv8
+          SDK_FILE=openwrt-sdk-25.12.6-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+          curl -fsSLO "$BASE_URL/sha256sums"
+          curl -fsSLO "$BASE_URL/$SDK_FILE"
+          grep "$SDK_FILE" sha256sums | sha256sum -c -
+          tar --zstd -xf "$SDK_FILE"
+          echo "OPENWRT_SDK_DIR=/tmp/openwrt-sdk/${SDK_FILE%.tar.zst}" >> "$GITHUB_ENV"
+      - name: Build packages and self-contained installer
+        run: ./scripts/build/build-packages.sh
+      - name: Verify released test.6 and test.7 updaters accept candidate APKs
+        run: |
+          bash scripts/tests/test-upgrade-from-test6.sh
+          bash scripts/tests/test-upgrade-from-test7.sh
+      - name: Verify artifact checksums
+        run: cd dist/packages && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mywrt-test8-candidate-assets
+          path: dist/packages/*
+          if-no-files-found: error

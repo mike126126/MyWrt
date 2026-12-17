@@ -88,3 +88,5 @@ Harbor 文件写入使用已有 native ACL，固定 mktemp/mv/mkdir/rm/rmdir 参
 Nikki 可追加单 MAC 独立规则及移除 MyWrt 规则，保留既有顺序，不改变订阅、代理配置文件或授权信息。Tailscale 固定 status --json 命令投影有限运行状态，现有 ACL 未授权时不可用，非登录或配网管理。
 
 受限恢复仅操作已明确确认的可信 /etc/config 普通文件归档，依赖原生 CGI/工具 ACL 与共享维护互斥、独立 SHA256/清单核对，不新增权限或自动重启。暂存路径存在则拒绝覆盖；异常可能遗留归档或部分恢复，需管理员核对，跨会话并发不保证原子性。完整备份恢复继续原生流程。
+
+候选构建独立于发行：同一 SDK 和校验器构建 test.8 APK、校验旧 updater 接受新包，仅 Actions artifact，不发布目录或 GitHub release。测试不等同物理设备升级、无代理可达性和真实网络规则执行。

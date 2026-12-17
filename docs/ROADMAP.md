@@ -77,3 +77,7 @@
 - Nikki 专用新增/删除：仅追加有效租约的单 MAC 规则、拒绝重复 MAC、不改已有顺序、仅删除 MyWrt 标识且仍符合原结构的规则；前置匹配可能覆盖效果，需验证。Tailscale 从现有 CLI 原生 ACL 读取实际 BackendState、地址、已知节点及计数，不读取认证 URL、密钥或用户资料，不提供通用执行。仍不等同完整插件配置管理。
 
 - 专用恢复首版仅支持经保守本地预检的 /etc/config 普通文件归档；要求 HTTPS SHA256、当前配置备份与备用管理连接、输入 RESTORE 确认。使用现有 cgi-upload 原生 ACL、固定暂存路径（已存在时拒绝覆盖）、上传摘要/大小及独立服务器 SHA256/tar 清单核对，再调用 sysupgrade --restore-backup；不自动重启，不清理来源不明暂存，不宣称运行状态恢复。完整备份及非标准归档仍使用原生流程；实机恢复不可在未授权设备上执行。
+
+### test.8 候选构建与验收界限
+
+Candidate Build 使用同一官方 SDK、完整 CI、原生 rpcd 集成测试以及已发布 test.6/test.7 updater APK 文件清单与版本审计，仅上传 Actions artifact，不创建 Git tag/release，不修改 release-metadata。物理 E20C 验收前不发布稳定版本；候选安装器引用未来正式 release 资产地址，在发布前不得执行。待核对项包括实际 FWX 代理环境覆盖、Nikki 规则匹配及无代理安装、Harbor BusyBox 命令和存储权限、备份恢复、计量服务与 Wi-Fi 硬件等。全功能专用化尚未覆盖：FWX 完整应用/白名单编辑、跨管理地址 LAN 配置、非标准 WAN/PPPoE、Wi-Fi 高级配置、通用 cron 编辑、完整系统备份/固件升级等仍走原生页面。
