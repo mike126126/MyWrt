@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages,appendCustomFeed,catalogInstallCommand} from '@/api/optional-packages'
+import {packageCommand,feedHosts,packageInventory,searchInventory,availablePackages,appendCustomFeed,catalogInstallCommand,editableFeeds,editCustomFeed} from '@/api/optional-packages'
 describe('Native package boundaries',()=>{
  it('limits mutating operations to known packages',()=>{
    expect(packageCommand('install','vnstat2')).toBe('/usr/libexec/package-manager-call install vnstat2')
@@ -41,4 +41,15 @@ it('appends only explicit HTTPS custom feeds and guards catalog installation',()
   expect(()=>appendCustomFeed('','/etc/opkg/distfeeds.conf','https://example.org/feed','custom')).toThrow()
   expect(catalogInstallCommand('htop')).toContain(' install htop')
   for(const name of ['kernel','kmod-test','busybox','--force','mywrt-core','a;b'])expect(()=>catalogInstallCommand(name)).toThrow()
+})
+
+it('preserves unrecognized feeds and disables, restores or replaces only standard custom entries',()=>{
+  const path='/etc/opkg/customfeeds.conf',raw='# keep\nsrc/gz a https://example.org/feed\nsrc/gz b https://user:secret@example.org/other\n'
+  expect(editableFeeds(raw,path)).toEqual([{line:2,name:'a',host:'https://example.org',disabled:false}])
+  const disabled=editCustomFeed(raw,path,2,'disable')
+  expect(disabled).toContain('# mywrt-disabled src/gz a')
+  expect(editCustomFeed(disabled,path,2,'enable')).toBe(raw)
+  expect(editCustomFeed(raw,path,2,'replace','https://mirror.example.org/feed')).toBe(raw.replace('https://example.org/feed','https://mirror.example.org/feed'))
+  expect(()=>editCustomFeed(raw,path,3,'disable')).toThrow()
+  expect(()=>editCustomFeed(raw,'/etc/opkg/distfeeds.conf',2,'disable')).toThrow()
 })

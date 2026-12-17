@@ -59,6 +59,41 @@ export function appendCustomFeed(raw:string,path:string,url:string,name:string){
   if(!apk&&lines.some(l=>l.trim().split(/\s+/)[1]===name))throw new ApiError('invalid','软件源名称重复')
   return raw+(raw&&!raw.endsWith('\n')?'\n':'')+(apk?value:'src/gz '+name+' '+value)+'\n'
 }
+export function editableFeeds(raw:string,path:string){
+  if(!CUSTOM_FEEDS.includes(path as CustomFeed)||raw.length>65536||raw.includes('\0'))return []
+  const apk=path===CUSTOM_FEEDS[0]
+  return raw.split('\n').flatMap((line,i)=>{
+    const disabled=line.startsWith('# mywrt-disabled ')
+    const value=disabled?line.slice('# mywrt-disabled '.length):line
+    const match=apk?value.match(/^(https:\/\/\S+)$/):value.match(/^src\/gz ([A-Za-z0-9_][A-Za-z0-9_.-]{0,39}) (https:\/\/\S+)$/)
+    if(!match)return []
+    const url=match[apk?1:2]!
+    try{feedUrl(url)}catch{return []}
+    return [{line:i+1,name:apk?'APK':match[1]!,host:new URL(url).origin,disabled}]
+  })
+}
+export function editCustomFeed(raw:string,path:string,line:number,action:'replace'|'disable'|'enable',url=''){
+  if(!Number.isInteger(line)||!['replace','disable','enable'].includes(action))throw new ApiError('invalid','无效软件源操作')
+  const item=editableFeeds(raw,path).find(r=>r.line===line)
+  if(!item)throw new ApiError('unsupported','仅编辑标准自定义 HTTPS 源')
+  const lines=raw.split('\n'),old=lines[line-1]!
+  if(action==='disable'&&!item.disabled)lines[line-1]='# mywrt-disabled '+old
+  else if(action==='enable'&&item.disabled)lines[line-1]=old.slice('# mywrt-disabled '.length)
+  else if(action==='replace'){
+    const value=feedUrl(url),apk=path===CUSTOM_FEEDS[0]
+    lines[line-1]=(item.disabled?'# mywrt-disabled ':'')+(apk?value:'src/gz '+item.name+' '+value)
+  }else throw new ApiError('invalid','状态没有变化')
+  const candidate=lines.join('\n')
+  if(candidate===raw)throw new ApiError('invalid','软件源没有变化')
+  if(action!=='disable'){
+    const enabled=lines.filter(l=>l.trim()&&!l.trimStart().startsWith('#'))
+    const selected=lines[line-1]!.replace(/^# mywrt-disabled /,'')
+    const url=selected.split(/\s+/).at(-1)!
+    if(enabled.filter(l=>l.split(/\s+/).some(v=>v.replace(/\/$/,'')===url.replace(/\/$/,''))).length>(item.disabled&&action==='replace'?0:1))throw new ApiError('invalid','软件源地址重复')
+    if(path===CUSTOM_FEEDS[1]&&enabled.filter(l=>l.trim().split(/\s+/)[1]===item.name).length>(item.disabled&&action==='replace'?0:1))throw new ApiError('invalid','软件源名称重复')
+  }
+  return candidate
+}
 async function feedRevision(raw:string){
   if(!globalThis.crypto?.subtle)return ''
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('')
@@ -127,12 +162,12 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
         if(!await client.checkAccess('file',path,'read'))return null
         try{
           const raw=await client.callRead<{data?:unknown}>('file','read',{path})
-          return typeof raw.data==='string'?{path,hosts:feedHosts(raw.data),revision:await feedRevision(raw.data),canAppend:CUSTOM_FEEDS.includes(path as CustomFeed)&&await client.checkAccess('file',path,'write')&&await client.checkAccess('ubus','file','write')}:null
+          return typeof raw.data==='string'?{path,hosts:feedHosts(raw.data),editable:editableFeeds(raw.data,path),revision:await feedRevision(raw.data),canAppend:CUSTOM_FEEDS.includes(path as CustomFeed)&&await client.checkAccess('file',path,'write')&&await client.checkAccess('ubus','file','write')}:null
         }catch(e){if(e instanceof ApiError&&['not-found','permission','unsupported'].includes(e.kind))return null;throw e}
       }))
       return {rows:all.filter(r=>r!==null),canUpdate:await allowed(packageCommand('update'))}
     },
-    async appendFeed(path:string,revision:string,url:string,name:string){
+    async appendFeed(path:string,revision:string,url:string,name:string,edit?:{line:number;action:'replace'|'disable'|'enable'}){
       return tx.guardUpdate(async()=>{
         const sid=client.currentSession
         if(!sid||!client.isAuthenticated||client.mode!=='router'||!globalThis.crypto?.subtle||!CUSTOM_FEEDS.includes(path as CustomFeed)||!/^[0-9a-f]{64}$/.test(revision))throw new ApiError('invalid','需要真实 HTTPS 管理会话及现有自定义软件源')
@@ -144,7 +179,7 @@ export function createOptionalPackagesApi(client:ApiClient,tx:UciTransaction){
         const read=async()=>{const r=await client.callRead<{data?:unknown}>('file','read',{path});if(typeof r.data!=='string')throw new ApiError('invalid','无法读取软件源');return r.data}
         const before=await read()
         if(await feedRevision(before)!==revision)throw new ApiError('invalid','软件源已变化，请重新读取')
-        const next=appendCustomFeed(before,path,url,name)
+        const next=edit?editCustomFeed(before,path,edit.line,edit.action,url):appendCustomFeed(before,path,url,name)
         if(await read()!==before||client.currentSession!==sid)throw new ApiError('invalid','软件源或会话已变化')
         await client.callWrite('file','write',{path,data:next},{timeout:15000})
         if(await read()!==next||client.currentSession!==sid)throw new ApiError('invalid','写入结果不明确，请核对原生页面')

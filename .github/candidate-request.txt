@@ -14,3 +14,4 @@ build-only; no publication; refreshed after work mode and access controls
 # integrated custom feed append and catalog installation
 # integrated IPv6 and firewall rule controls
 # integrated Nikki native subscriptions
+# integrated reversible custom feed editing
